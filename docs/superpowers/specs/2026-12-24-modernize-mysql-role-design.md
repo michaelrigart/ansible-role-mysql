@@ -88,17 +88,19 @@ Checked against the code and in throwaway containers on 2026-12-24.
 
 ### Checks before anything is installed
 
-The role stops with a clear message, before it changes the host, when:
+The role stops with a clear message, before it changes the host and whatever tags are chosen, when:
 
-1. `mysql_server_install` is on and `mysql_root_password` is not set or empty.
+1. `mysql_server_install` is on and `mysql_root_password` is not set, empty or unusable (see
+   Decisions made without you).
 2. `mariadb-server` is installed. In a test on Debian 13, `apt` removed MariaDB 11.8 without asking
    and MySQL 8.4 was set up on MariaDB's data directory.
 3. The host is Debian and not x86-64. Oracle publishes no ARM packages.
 
 ### Configuration
 
-- **Order:** write `my.cnf`, restart if it changed, make sure MySQL runs, then handle accounts. The
-  configured socket is then the active one, also on a first run or when it changes.
+- **Order:** write `my.cnf`, restart if MySQL started before the file last changed, make sure it
+  runs, then handle accounts. The configured socket is then the active one, also on a first run or
+  when it changes. Comparing times also catches a restart that an interrupted run never did.
 - **Connection:** every module connects over the unix socket from `mysql_config.mysqld.socket`, or
   `/var/run/mysqld/mysqld.sock` when that is not set. A fresh server only accepts root that way.
 - **`mysql_service_state`** is applied last, after every restart. With `stopped`, each run starts
@@ -109,12 +111,12 @@ The role stops with a clear message, before it changes the host, when:
   privileges. A root account for another host is left alone, as today.
 - **Authentication:** passwords use `caching_sha2_password`, MySQL's default since 8.0. The module
   needs a fixed salt to see that a password has not changed, so the salt is the first 20 characters
-  of a SHA-1 of the account name and the inventory hostname: stable per account, and different
-  between accounts and hosts.
+  of a SHA-1 of the user name and the inventory hostname: stable, and different between users and
+  hosts. The root accounts of one server share a password and so also a salt.
 - **`/root/.my.cnf`** is written directly after the password changes, so a later failure cannot
   leave the role without a working login. If a run stops between the two, the next one logs in with
   `mysql_root_password` and writes the file. Values are quoted: an unquoted `#` cuts a password
-  short.
+  short. A value with a `"` gets single quotes, for the same reason.
 - **Binary log:** account changes and the removal of `test` are not written to it. Each host manages
   its own; otherwise a new root password on the primary overwrites the replica's, and changing an
   account the replica does not have stops replication.
@@ -122,7 +124,8 @@ The role stops with a clear message, before it changes the host, when:
 - **`/etc/mysql/my.cnf`:** the template writes `0` as a value, and `true` and `false` as `ON` and
   `OFF`. Today `nice: 0` becomes a bare `nice`, and `event_scheduler: true` becomes `True`, which
   MySQL refuses.
-- **Restart handler:** gets a new name but still listens to `mysql_restart`.
+- **Restart handler:** gets a new name but still listens to `mysql_restart`, for playbooks that
+  notify it. The role itself no longer needs it.
 - The separate `FLUSH PRIVILEGES` goes: the module uses account statements, which work at once.
 - Removing anonymous users, `root@<hostname>` and the `test` database stays, except that a host
   named `localhost` keeps `root@localhost`: today the role would delete its only root account.
@@ -197,11 +200,14 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
 
 1. **Some passwords are refused.** The root password must be printable ASCII: the Python driver sends
    other characters in another encoding than the one they were set in, and a line break ends the
-   value in the login file, so either locks the role out. The replication password must be printable
-   ASCII without `'` and `\`: the module puts it into SQL unescaped, so those characters or a line
-   break fail the replica's setup, and the error can print the password. Options: refuse them, only
-   document them, or work around the module. Taken: refuse, the root password before anything changes
-   and the replication password before a new replica is set up. To reverse: delete the two checks.
+   value in the login file, so either locks the role out. It must not contain a `\`, or both `'` and
+   `"`: the `mysql` client then reads another password from the login file than Ansible does, and a
+   backup script that uses the file stops working. The replication password must be printable ASCII
+   without `'` and `\`, and at most 32 characters: the module puts it into SQL unescaped, MySQL
+   refuses a longer one, and the error can print the password. Options: refuse them, only document
+   them, or work around the module. Taken: refuse, the root password before anything changes and the
+   replication password before a new replica is set up. A user with such a root password must change
+   it before upgrading; the README says so. To reverse: delete the two checks.
 2. **The role waits for a new replica to connect.** `START REPLICA` succeeds even when the replica
    never connects, for example with the same `server-id` on both servers or a primary that listens
    only on `127.0.0.1`. Options: report success anyway, or check once after the setup. Taken: wait up
