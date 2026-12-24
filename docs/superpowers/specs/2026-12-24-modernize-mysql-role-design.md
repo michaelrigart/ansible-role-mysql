@@ -196,11 +196,11 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
 
 1. **Some passwords are refused.** The root password must be printable ASCII: the Python driver sends
    other characters in another encoding than the one they were set in, and a line break ends the
-   value in the login file, so either locks the role out. A replication password
-   with `'` or `\` breaks the replica's setup, because the module puts it into SQL unescaped, and the
-   error can print part of it. Options: refuse them, only document them, or work around the module.
-   Taken: refuse, the root password before anything changes and the replication password before a new
-   replica is set up. To reverse: delete the two checks.
+   value in the login file, so either locks the role out. The replication password must be printable
+   ASCII without `'` and `\`: the module puts it into SQL unescaped, so those characters or a line
+   break fail the replica's setup, and the error can print the password. Options: refuse them, only
+   document them, or work around the module. Taken: refuse, the root password before anything changes
+   and the replication password before a new replica is set up. To reverse: delete the two checks.
 2. **The role waits for a new replica to connect.** `START REPLICA` succeeds even when the replica
    never connects, for example with the same `server-id` on both servers or a primary that listens
    only on `127.0.0.1`. Options: report success anyway, or check once after the setup. Taken: wait up
