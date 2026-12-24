@@ -1,3 +1,6 @@
-- hosts: all
+---
+- name: Apply the role
+  hosts: all
+  become: true
   roles:
-    - { role: ../../ansible-role-mysql, become: true }
+    - role: mysql
