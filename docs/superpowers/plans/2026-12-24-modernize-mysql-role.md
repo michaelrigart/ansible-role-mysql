@@ -1,5 +1,7 @@
 # Modernize the MySQL Role Implementation Plan
 
+**Status:** Completed; do not run it again. Where the design has changed since, the design counts.
+
 > **For agentic workers:** run this plan with the `plan-run` skill. Steps use checkbox (`- [ ]`)
 > syntax for tracking.
 
@@ -71,13 +73,13 @@ Docker Compose, GitHub Actions.
   `__mysql_socket`; handler `Restart MySQL`, listening to `mysql_restart`; module defaults for
   `group/ansible.mysql.all` with `login_unix_socket: "{{ __mysql_socket }}"`.
 
-- [ ] **Step 1: Write the containers.** One image built from `ARG BASE` with `systemd`,
+- [x] **Step 1: Write the containers.** One image built from `ARG BASE` with `systemd`,
   `systemd-sysv`, `dbus`, `python3`, `ca-certificates` and without `/usr/sbin/policy-rc.d`; command
   `/sbin/init`, `privileged: true`, `cgroup: private`, tmpfs on `/run` and `/run/lock`. Debian runs
   as `linux/amd64` unless `PLATFORM` says otherwise, Ubuntu on the native platform. Connection
   `community.docker.docker`.
 
-- [ ] **Step 2: Write the inventory.** Group `servers` holds `primary` and `replica`. The replica
+- [x] **Step 2: Write the inventory.** Group `servers` holds `primary` and `replica`. The replica
   reads the replication user from its own variables, as today, so it is set for the group.
 
   ```yaml
@@ -104,7 +106,7 @@ Docker Compose, GitHub Actions.
   `hostname` to its own name. The Compose project is `mysql-role-<image name and tag>`, passed to
   the inventory for the container names, so runs of two images never share containers.
 
-- [ ] **Step 3: Write `tests/verify.yml`.** On every server in the run unless noted; the replication
+- [x] **Step 3: Write `tests/verify.yml`.** On every server in the run unless noted; the replication
   checks are a play for `servers` only, so `--limit bare` leaves them out:
   - `systemctl is-active mysql` is `active`; on `bare` `@@key_buffer_size` is `16777216`,
     `@@bind_address` is `127.0.0.1` and `@@max_connections` is `77`.
@@ -122,7 +124,7 @@ Docker Compose, GitHub Actions.
   - From `replica`, a new TLS connection to `primary` as `repl` with the current replication
     password works. The running replication connection would hide a password that never changed.
 
-- [ ] **Step 4: Write `tests/run.sh`.** `set -euo pipefail`; a trap removes the containers, the
+- [x] **Step 4: Write `tests/run.sh`.** `set -euo pipefail`; a trap removes the containers, the
   network and the built images. Every Ansible run is appended to one log. In this order:
   1. Run the play on `servers`; run it again and require `changed=0` and `failed=0` for both hosts;
      run it with `--check` and require the same; run `verify.yml`.
@@ -144,20 +146,20 @@ Docker Compose, GitHub Actions.
      `mariadb-server` is still installed.
   7. Fail when the log contains `DEPRECATION WARNING`.
 
-- [ ] **Step 5: Write `tests/lint.sh`.** `ansible-playbook -i tests/inventory.yml tests/test.yml
+- [x] **Step 5: Write `tests/lint.sh`.** `ansible-playbook -i tests/inventory.yml tests/test.yml
   --syntax-check` and `ansible-lint --strict --offline`; fail on `DEPRECATION WARNING` in either.
 
-- [ ] **Step 6: Run both and see them fail.** Expected: `lint.sh` and `run.sh ubuntu:24.04` stop at
+- [x] **Step 6: Run both and see them fail.** Expected: `lint.sh` and `run.sh ubuntu:24.04` stop at
   `ansible.builtin.include ... has been removed`. Commit as "Add tests that run the role on real
   systems".
 
-- [ ] **Step 7: Write the checks** in `tasks/checks.yml`, tagged `package` and `configuration`:
+- [x] **Step 7: Write the checks** in `tasks/checks.yml`, tagged `package` and `configuration`:
   the three refusals from the spec, with `ansible.builtin.assert`. MariaDB is found with
   `dpkg-query -W -f '${db:Status-Status}' mariadb-server`, which must print `installed`; it runs in
   check mode too and never reports a change. The password check only applies with
   `mysql_server_install`.
 
-- [ ] **Step 8: Write the packages** in `tasks/package.yml`, tagged `package`. Repository on Debian:
+- [x] **Step 8: Write the packages** in `tasks/package.yml`, tagged `package`. Repository on Debian:
   name `mysql`, URI `https://repo.mysql.com/apt/debian/`, suite from
   `ansible_facts['distribution_release']`, component `mysql-8.4-lts`, architecture `amd64`,
   `signed_by` with the text of `files/mysql.asc`, `install_python_debian: true`. The key is
@@ -166,7 +168,7 @@ Docker Compose, GitHub Actions.
   `mysql-client`: `=<version>` and state `present` when a version is set, otherwise the
   `pkg_state`. `cache_valid_time` is `0` when the repository changed, else `3600`.
 
-- [ ] **Step 9: Write the configuration** in `tasks/configuration.yml`, tagged `configuration`, in
+- [x] **Step 9: Write the configuration** in `tasks/configuration.yml`, tagged `configuration`, in
   this order: `my.cnf` with the restart handler; `flush_handlers`; service `started`; read the
   `root` hosts among `127.0.0.1`, `::1`, `localhost` with `mysql_query` (`check_mode: false`), with
   `localhost` sorted last; set the password for those hosts in that order, because the role itself
@@ -176,15 +178,15 @@ Docker Compose, GitHub Actions.
   `mysql_config.mysqld.socket`, or `/var/run/mysqld/mysqld.sock` when any part of that is missing.
   The service task with `mysql_service_state` stays last in `tasks/main.yml`.
 
-- [ ] **Step 10: Update defaults, templates, handler and meta** as the spec's table and its
+- [x] **Step 10: Update defaults, templates, handler and meta** as the spec's table and its
   Metadata section say. `mysql_*_pkg_version` default to `""`. `mysql_root_password` appears in
   `defaults/main.yml` only as a comment. In `my.cnf.j2` only null and the empty string give a bare
   key. In `root_my.cnf.j2` values stand between double quotes.
 
-- [ ] **Step 11: Write replication on the primary** in `tasks/replication.yml`. With `mysql_role ==
+- [x] **Step 11: Write replication on the primary** in `tasks/replication.yml`. With `mysql_role ==
   'master'`, create each `mysql_replication_user` for host `%` with `*.*:REPLICATION SLAVE`.
 
-- [ ] **Step 12: Write replication on the replica.** With `mysql_role == 'slave'`, read `getreplica`
+- [x] **Step 12: Write replication on the replica.** With `mysql_role == 'slave'`, read `getreplica`
   (`check_mode: false`). Only when `Is_Replica` is false and `mysql_replication_master` is defined:
   1. On the primary (`delegate_to: "{{ mysql_replication_master | default(inventory_hostname) }}"`,
      because Ansible resolves `delegate_to` before `when`), read the socket from the last
@@ -199,18 +201,18 @@ Docker Compose, GitHub Actions.
      `primary_ssl: true` and `primary_ssl_ca`; then `startreplica`. Both with
      `fail_on_error: true`.
 
-- [ ] **Step 13: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04`, then `tests/run.sh
+- [x] **Step 13: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04`, then `tests/run.sh
   debian:13`, one after the other. Expected: all three exit 0.
 
-- [ ] **Step 14: Prove the safety cases can fail.** On Ubuntu, one change at a time, restored after:
+- [x] **Step 14: Prove the safety cases can fail.** On Ubuntu, one change at a time, restored after:
   without `sql_log_bin: false` on the replication user task, without `primary_ssl_ca`, and without
   the MariaDB check, `run.sh` must fail in the case that covers it.
 
-- [ ] **Step 15: Check the ARM refusal once by hand,** because CI has no ARM Debian:
+- [x] **Step 15: Check the ARM refusal once by hand,** because CI has no ARM Debian:
   `PLATFORM=linux/arm64 tests/run.sh debian:13` stops with `Oracle has no MySQL packages for this
   architecture` and nothing is installed.
 
-- [ ] **Step 16: Commit** as "Run on current Ansible, Ubuntu 24.04 and Debian 13".
+- [x] **Step 16: Commit** as "Run on current Ansible, Ubuntu 24.04 and Debian 13".
 
 ### Task 2: CI and README
 
@@ -220,7 +222,7 @@ Docker Compose, GitHub Actions.
 - Create: `.github/workflows/ci.yml`
 - Modify: `README.md`
 
-- [ ] **Step 1: Write the workflow.** On `pull_request` and on `push` to `master`; `permissions:
+- [x] **Step 1: Write the workflow.** On `pull_request` and on `push` to `master`; `permissions:
   contents: read`; runner `ubuntu-24.04`; Python 3.13; `pip install -r tests/requirements.txt`. Job
   `lint` runs `tests/lint.sh`. Job `test` runs `tests/run.sh ${{ matrix.image }}` for `ubuntu:24.04`
   and `debian:13`, with `fail-fast: false` and a 30-minute limit. Pinned actions:
@@ -228,7 +230,7 @@ Docker Compose, GitHub Actions.
     `persist-credentials: false`
   - `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0`
 
-- [ ] **Step 2: Write the README.** Requirements (ansible-core 2.21, `ansible.mysql`, Ubuntu 24.04
+- [x] **Step 2: Write the README.** Requirements (ansible-core 2.21, `ansible.mysql`, Ubuntu 24.04
   or Debian 13 on x86-64); all variables with defaults; a server example and a primary with replica
   example, including `bind-address` and `server-id`; "Upgrading" with the spec's table and the
   `mysql_config` names MySQL now refuses; notes on the key's expiry on 2027-10-23, on setting
@@ -236,7 +238,7 @@ Docker Compose, GitHub Actions.
   backslash in the root password, which the client and Ansible read differently; how to run the
   tests.
 
-- [ ] **Step 3: Check it.** `tests/lint.sh` exits 0 with the workflow in place. Every variable in
+- [x] **Step 3: Check it.** `tests/lint.sh` exits 0 with the workflow in place. Every variable in
   `defaults/main.yml` and every row of the spec's table is in the README.
 
-- [ ] **Step 4: Commit** as "Run the tests on every pull request and document the changes".
+- [x] **Step 4: Commit** as "Run the tests on every pull request and document the changes".

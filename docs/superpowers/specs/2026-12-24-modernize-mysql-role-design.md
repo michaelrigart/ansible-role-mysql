@@ -1,6 +1,6 @@
 # Modernize the MySQL role
 
-**Status:** In progress
+**Status:** Implemented in [#1](https://github.com/michaelrigart/ansible-role-mysql/pull/1)
 **Sign-off:** Michaël Rigart, 2026-12-24: "I follow your recommendations"
 **Size:** about 350 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125
 lines today); `defaults/`, `handlers/`, `meta/` and `templates/` change in part; one workflow is
