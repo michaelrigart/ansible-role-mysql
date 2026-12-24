@@ -10,8 +10,8 @@ ansible 14.2.
 role is split by concern: checks, packages, configuration, replication. MySQL modules get their
 socket from one place.
 
-**Tech Stack:** ansible 14.2.0 (ansible-core 2.21), `ansible.mysql` 5.x, ansible-lint 26.11.1, Docker
-Compose, GitHub Actions.
+**Tech Stack:** ansible 14.2.0 (ansible-core 2.21), `ansible.mysql` 5.x, ansible-lint 26.11.1,
+Docker Compose, GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-modernize-mysql-role-design.md`
 
@@ -55,7 +55,7 @@ Compose, GitHub Actions.
 
 ---
 
-### Task 1: Test script and a working single server
+### Task 1: Test script and the role
 
 **Depends on:** nothing
 
@@ -63,7 +63,7 @@ Compose, GitHub Actions.
 - Create: everything under `tests/` in the table, `tasks/checks.yml`, `vars/main.yml`,
   `files/mysql.asc`, `meta/requirements.yml`, `.ansible-lint`
 - Modify: `tasks/main.yml`, `tasks/package.yml`, `tasks/configuration.yml`, `defaults/main.yml`,
-  `handlers/main.yml`, `meta/main.yml`, `templates/*.j2`, `.gitignore`
+  `tasks/replication.yml`, `handlers/main.yml`, `meta/main.yml`, `templates/*.j2`
 - Delete: `tests/inventory`
 
 **Interfaces:**
@@ -74,15 +74,20 @@ Compose, GitHub Actions.
 - [ ] **Step 1: Write the containers.** One image built from `ARG BASE` with `systemd`,
   `systemd-sysv`, `dbus`, `python3`, `ca-certificates` and without `/usr/sbin/policy-rc.d`; command
   `/sbin/init`, `privileged: true`, `cgroup: private`, tmpfs on `/run` and `/run/lock`. Debian runs
-  as `linux/amd64`, Ubuntu on the native platform. Connection `community.docker.docker`.
+  as `linux/amd64` unless `PLATFORM` says otherwise, Ubuntu on the native platform. Connection
+  `community.docker.docker`.
 
-- [ ] **Step 2: Write the inventory.** Group `servers` holds `primary` and `replica`.
+- [ ] **Step 2: Write the inventory.** Group `servers` holds `primary` and `replica`. The replica
+  reads the replication user from its own variables, as today, so it is set for the group.
 
   ```yaml
+  servers:        # group
+    mysql_replication_user: [{name: repl, password: 'repl#{{ rotation | default(1) }}'}]
+  mariadb:        # so that only the MariaDB check can stop this host
+    mysql_root_password: unused
   primary:
     mysql_role: master
     mysql_root_password: 'pri #{{ rotation | default(1) }} "x"'
-    mysql_replication_user: [{name: repl, password: 'repl#{{ rotation | default(1) }}'}]
   replica:
     mysql_role: slave
     mysql_replication_master: primary
@@ -102,27 +107,31 @@ Compose, GitHub Actions.
   - `mysql -NBe 'select 1'` works through `/root/.my.cnf`; with
     `--defaults-file=/etc/mysql/my.cnf -uroot` and `MYSQL_PWD` set, the right password works and
     `wrong` fails with `ERROR 1045`.
-  - `select count(*) from mysql.user where user = ''` is `0`; `show databases like 'test'` is
-    empty; `/root/.my.cnf` has mode `0600`.
+  - Every `root` account has plugin `caching_sha2_password`. There is no account with an empty name,
+    no `root@<hostname>` and no database `test`. `/root/.my.cnf` has mode `0600`.
   - Replication: insert a new row with a unique value into `check_repl.marker` on `primary`; wait
     until `replica` returns that value (30 seconds at most); only then `show replica status` has
     `Replica_IO_Running: Yes`, `Replica_SQL_Running: Yes` and `Source_SSL_CA_File:
     /etc/mysql/replication-source-ca.pem`. Root login on `replica` is checked after this.
+  - From `replica`, a new TLS connection to `primary` as `repl` with the current replication
+  password works. The running replication connection would hide a password that never changed.
 
 - [ ] **Step 4: Write `tests/run.sh`.** `set -euo pipefail`; a trap removes the containers, the
   network and the built images. Every Ansible run is appended to one log. In this order:
   1. Run the play on `servers`; run it again and require `changed=0` and `failed=0` for both hosts;
      run it with `--check` and require the same; run `verify.yml`.
-  2. On Ubuntu: `alter user root@localhost identified with mysql_native_password by` the current
-     password on `primary`.
+  2. Give `primary` what the role must clean up or convert, in one session that starts with `set
+     sql_log_bin = 0`: an account `''@localhost`, `root@primary`, a database `test`, and
+     `root@127.0.0.1` and `root@::1` with the current password. On Ubuntu the three local root
+     accounts use `mysql_native_password`, as the old role left them; 8.4 cannot do that.
   3. Run the play with `-e rotation=2`, then `verify.yml` with `-e rotation=2`.
   4. Run the play twice on `primary` with `mysql_service_state=stopped` and
      `mysql_config={"mysqld": {"bind-address": "0.0.0.0"}}`; after each run `systemctl is-active
      mysql` is `inactive`.
-  5. On `bare`, run without a root password: the run fails with the role's message and
-     `mysql-server` is not installed. Then with `mysql_server_install=false`: it succeeds, `mysql
-     --version` works and `mysql-server` is still not installed.
-  6. On `mariadb`, install `mariadb-server` first: the run fails with the role's message and
+  5. On `bare`, run without a root password: the run fails with `mysql_root_password must be set`
+     and `mysql-server` is not installed. Then with `mysql_server_install=false`: it succeeds,
+     `mysql --version` works and `mysql-server` is still not installed.
+  6. On `mariadb`, install `mariadb-server` first: the run fails with `MariaDB is installed` and
      `mariadb-server` is still installed.
   7. Fail when the log contains `DEPRECATION WARNING`.
 
@@ -130,7 +139,8 @@ Compose, GitHub Actions.
   --syntax-check` and `ansible-lint --strict --offline`; fail on `DEPRECATION WARNING` in either.
 
 - [ ] **Step 6: Run both and see them fail.** Expected: `lint.sh` and `run.sh ubuntu:24.04` stop at
-  `ansible.builtin.include ... has been removed`.
+  `ansible.builtin.include ... has been removed`. Commit as "Add tests that run the role on real
+  systems".
 
 - [ ] **Step 7: Write the checks** in `tasks/checks.yml`, tagged `package` and `configuration`:
   the three refusals from the spec, with `ansible.builtin.assert`. MariaDB is found with
@@ -149,37 +159,23 @@ Compose, GitHub Actions.
 
 - [ ] **Step 9: Write the configuration** in `tasks/configuration.yml`, tagged `configuration`, in
   this order: `my.cnf` with the restart handler; `flush_handlers`; service `started`; read the
-  `root` hosts among `localhost`, `127.0.0.1`, `::1` with `mysql_query` (`check_mode: false`); set
-  the password for those hosts; write `/root/.my.cnf`; remove anonymous users for `localhost` and
-  the hostname; remove `root@<hostname>` unless the hostname is `localhost`; remove `test`.
-  `__mysql_socket` is `mysql_config.mysqld.socket`, or `/var/run/mysqld/mysqld.sock` when any part
-  of that is missing. The service task with `mysql_service_state` stays last in `tasks/main.yml`.
+  `root` hosts among `127.0.0.1`, `::1`, `localhost` with `mysql_query` (`check_mode: false`), with
+  `localhost` sorted last; set the password for those hosts in that order, because the role itself
+  logs in as `root@localhost` with the old password until the login file is written; write
+  `/root/.my.cnf`; remove anonymous users for `localhost` and the hostname; remove `root@<hostname>`
+  unless the hostname is `localhost`; remove `test`. `__mysql_socket` is
+  `mysql_config.mysqld.socket`, or `/var/run/mysqld/mysqld.sock` when any part of that is missing.
+  The service task with `mysql_service_state` stays last in `tasks/main.yml`.
 
 - [ ] **Step 10: Update defaults, templates, handler and meta** as the spec's table and its
   Metadata section say. `mysql_*_pkg_version` default to `""`. `mysql_root_password` appears in
   `defaults/main.yml` only as a comment. In `my.cnf.j2` only null and the empty string give a bare
   key. In `root_my.cnf.j2` values stand between double quotes.
 
-- [ ] **Step 11: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04` and `tests/run.sh
-  debian:13` side by side. Expected: lint passes, and each run stops at the first replication check
-  or task, because `tasks/replication.yml` is still the old one. To see the rest of the server
-  cases pass now, run them once with `mysql_role` left out of the inventory (not committed).
+- [ ] **Step 11: Write replication on the primary** in `tasks/replication.yml`. With `mysql_role ==
+  'master'`, create each `mysql_replication_user` for host `%` with `*.*:REPLICATION SLAVE`.
 
-- [ ] **Step 12: Commit** as "Run on current Ansible, Ubuntu 24.04 and Debian 13".
-
-### Task 2: Replication
-
-**Depends on:** Task 1 (`tests/run.sh`, `__mysql_socket`, the module defaults)
-
-**Files:**
-- Modify: `tasks/replication.yml`
-
-- [ ] **Step 1: See it fail.** `tests/run.sh ubuntu:24.04` stops in `tasks/replication.yml`.
-
-- [ ] **Step 2: Write the primary part.** With `mysql_role == 'master'`, create each
-  `mysql_replication_user` for host `%` with `*.*:REPLICATION SLAVE`.
-
-- [ ] **Step 3: Write the replica part.** With `mysql_role == 'slave'`, read `getreplica`
+- [ ] **Step 12: Write replication on the replica.** With `mysql_role == 'slave'`, read `getreplica`
   (`check_mode: false`). Only when `Is_Replica` is false and `mysql_replication_master` is defined:
   1. On the primary (`delegate_to: "{{ mysql_replication_master | default(inventory_hostname) }}"`,
      because Ansible resolves `delegate_to` before `when`), run `mysql -NBe 'SELECT @@socket,
@@ -193,18 +189,22 @@ Compose, GitHub Actions.
      `primary_ssl: true` and `primary_ssl_ca`; then `startreplica`. Both with
      `fail_on_error: true`.
 
-- [ ] **Step 4: Run `tests/lint.sh`, `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`.**
-  Expected: all three exit 0.
+- [ ] **Step 13: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04` and `tests/run.sh
+  debian:13` side by side. Expected: all three exit 0.
 
-- [ ] **Step 5: Prove the two safety cases can fail.** Remove `sql_log_bin: false` from the
-  replication user task, then `primary_ssl_ca` from `changereplication`; each time `run.sh
-  ubuntu:24.04` must fail in `verify.yml`. Restore both.
+- [ ] **Step 14: Prove the safety cases can fail.** On Ubuntu, one change at a time, restored after:
+  without `sql_log_bin: false` on the replication user task, without `primary_ssl_ca`, and without
+  the MariaDB check, `run.sh` must fail in the case that covers it.
 
-- [ ] **Step 6: Commit** as "Repair replication".
+- [ ] **Step 15: Check the ARM refusal once by hand,** because CI has no ARM Debian:
+  `PLATFORM=linux/arm64 tests/run.sh debian:13` stops with `Oracle has no MySQL packages for this
+  architecture` and nothing is installed.
 
-### Task 3: CI and README
+- [ ] **Step 16: Commit** as "Run on current Ansible, Ubuntu 24.04 and Debian 13".
 
-**Depends on:** Task 2 (`tests/run.sh` and `tests/lint.sh` pass)
+### Task 2: CI and README
+
+**Depends on:** Task 1 (`tests/run.sh` and `tests/lint.sh` pass)
 
 **Files:**
 - Create: `.github/workflows/ci.yml`
@@ -218,12 +218,13 @@ Compose, GitHub Actions.
     `persist-credentials: false`
   - `actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0`
 
-- [ ] **Step 2: Write the README.** Requirements (ansible-core 2.21, `ansible.mysql`, Ubuntu 24.04 or
-  Debian 13 on x86-64); all variables with defaults; a server example and a primary with replica
+- [ ] **Step 2: Write the README.** Requirements (ansible-core 2.21, `ansible.mysql`, Ubuntu 24.04
+  or Debian 13 on x86-64); all variables with defaults; a server example and a primary with replica
   example, including `bind-address` and `server-id`; "Upgrading" with the spec's table and the
-  `mysql_config` names MySQL now refuses; notes on the key's expiry on 2027-10-23, on changing a
-  replication password by hand on the replica, and on a backslash in the root password, which the
-  client and Ansible read differently; how to run the tests.
+  `mysql_config` names MySQL now refuses; notes on the key's expiry on 2027-10-23, on setting
+  `mysql_replication_user` on the replica too and changing its password there by hand, and on a
+  backslash in the root password, which the client and Ansible read differently; how to run the
+  tests.
 
 - [ ] **Step 3: Check it.** `tests/lint.sh` exits 0 with the workflow in place. Every variable in
   `defaults/main.yml` and every row of the spec's table is in the README.
