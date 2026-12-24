@@ -102,7 +102,8 @@ The role stops with a clear message, before it changes the host, when:
 - **Connection:** every module connects over the unix socket from `mysql_config.mysqld.socket`, or
   `/var/run/mysqld/mysqld.sock` when that is not set. A fresh server only accepts root that way.
 - **`mysql_service_state`** is applied last, after every restart. With `stopped`, each run starts
-  MySQL to configure it and stops it again, and reports both.
+  MySQL to configure it and stops it again, and reports both. A run that fails halfway can leave
+  MySQL running, like any other unfinished step; the next good run stops it.
 - **Root password:** set for the root accounts that exist among `localhost`, `127.0.0.1` and `::1`.
   Current MySQL creates only `localhost`; creating the others would add root accounts without any
   privileges. A root account for another host is left alone, as today.
@@ -120,7 +121,8 @@ The role stops with a clear message, before it changes the host, when:
   `nice: 0` becomes a bare `nice`.
 - **Restart handler:** gets a new name but still listens to `mysql_restart`.
 - The separate `FLUSH PRIVILEGES` goes: the module uses account statements, which work at once.
-- Removing anonymous users, `root@<hostname>` and the `test` database stays as it is.
+- Removing anonymous users, `root@<hostname>` and the `test` database stays, except that a host
+  named `localhost` keeps `root@localhost`: today the role would delete its only root account.
 
 ### Replication
 
@@ -177,8 +179,8 @@ have different root passwords, and the replica uses a socket path of its own.
 3. Root logs in with the password, which contains a `#`, and is refused with a wrong one.
 4. There is no anonymous account and no `test` database, and `/root/.my.cnf` has mode `0600`.
 5. A row written on the primary arrives on the replica, which has the primary's CA configured.
-6. After new root and replication passwords on the primary, replication still runs and the replica's
-   own root password still works.
+6. After new root and replication passwords on the primary, a row written after the change arrives on
+   the replica, and only then: replication still runs and the replica's own root password works.
 7. With `mysql_service_state: stopped`, MySQL is stopped when the run ends, also the second time.
 8. Without a root password the role fails, and MySQL is not installed.
 9. With MariaDB installed the role fails, and MariaDB is still installed.
