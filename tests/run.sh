@@ -121,6 +121,11 @@ for password in "it's-secret" 'it\\s-secret'; do
   if grep -q 's-secret' "$work/last"; then fail 'the password was printed'; fi
 done
 
+step 'fail when a new replica cannot connect'
+refused 'The replica cannot connect to replica' test.yml --limit bare --tags replication \
+  -e '{"mysql_role": "slave", "mysql_replication_master": "replica",
+       "mysql_replication_user": [{"name": "repl", "password": "unknown"}]}'
+
 step 'refuse to replace MariaDB'
 on mariadb sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive \
   apt-get install -y -qq --no-install-recommends mariadb-server' >/dev/null
