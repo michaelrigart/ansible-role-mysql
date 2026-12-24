@@ -212,9 +212,10 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
    characters, because MySQL refuses a longer one on a replica. For a new replica it must also be
    printable ASCII without `'` and `\`: the module puts it into SQL unescaped, and the error can
    print it. Options: refuse them, only document them, or work around the module. Taken: refuse. The
-   root password is checked before a run that sets it changes anything, the length on the primary and on replicas before
-   an account changes, and the characters before a new replica is set up. A user with such a root
-   password must change it before upgrading; the README says so. To reverse: delete the checks.
+   root password is checked before a run that sets it changes anything, the length on the primary and
+   on replicas before an account changes, and the characters before a new replica is set up. A user
+   with such a root password must change it before upgrading; the README says so. To reverse: delete
+   the checks.
 2. **The role waits for a new replica to connect.** `START REPLICA` succeeds even when the replica
    never connects, for example with the same `server-id` on both servers or a primary that listens
    only on `127.0.0.1`. Options: report success anyway, or check once after the setup. Taken: wait up

@@ -70,7 +70,9 @@ done
 
 step 'refuse to run without a root password'
 refused 'mysql_root_password must be set' test.yml --limit bare
-refused 'printable ASCII' test.yml --limit bare -e mysql_root_password=é
+for password in 'é' 'a\\b' "a'b\\\"c"; do
+  refused 'without a backslash' test.yml --limit bare -e "{\"mysql_root_password\": \"$password\"}"
+done
 if installed bare mysql-server; then fail 'mysql-server was installed'; fi
 
 step 'install a primary and a replica'
@@ -86,13 +88,16 @@ on primary mysql --socket=/var/run/mysqld/primary.sock <<SQL
 set sql_log_bin = 0;
 create user ''@localhost;
 create user root@primary;
-create user root@'127.0.0.1' identified with $plugin by 'pri #1 "x"';
-create user root@'::1' identified with $plugin by 'pri #1 "x"';
-alter user root@localhost identified with $plugin by 'pri #1 "x"';
+create user root@'127.0.0.1' identified with $plugin by 'pri "#1 x';
+create user root@'::1' identified with $plugin by 'pri "#1 x';
+alter user root@localhost identified with $plugin by 'pri "#1 x';
 create database test;
 SQL
-on replica rm /root/.my.cnf
+on replica sh -c 'rm /root/.my.cnf; touch /etc/mysql/my.cnf'
+started=$(on replica systemctl show mysql --property=ActiveEnterTimestampMonotonic)
 play test.yml --limit servers -e rotation=2
+[[ $(on replica systemctl show mysql --property=ActiveEnterTimestampMonotonic) != "$started" ]] \
+  || fail 'MySQL did not restart, although my.cnf is newer'
 play verify.yml --limit servers -e rotation=2
 
 step 'leave a server stopped, with a configuration that names no socket'
@@ -112,8 +117,12 @@ on bare sh -c 'umask 022; printf "[mysqld]\nmax_connections = 77\n" > /etc/mysql
 play test.yml --limit bare -e mysql_root_password=bare
 unchanged test.yml --limit bare -e mysql_root_password=bare
 play verify.yml --limit bare -e mysql_root_password=bare
+play test.yml --limit bare --tags service
 
-step 'refuse a replication password that the module cannot handle'
+step 'refuse a replication password that MySQL or the module cannot handle'
+refused 'at most 32 characters' test.yml --limit bare --tags replication \
+  -e '{"mysql_role": "master",
+       "mysql_replication_user": [{"name": "repl", "password": "123456789012345678901234567890123"}]}'
 for password in "it's-secret" 'it\\s-secret' 'it\ns-secret' 'és-secret'; do
   refused 'without a single quote or a backslash' test.yml --limit bare --tags replication \
     -e "{\"mysql_role\": \"slave\", \"mysql_replication_master\": \"primary\",
@@ -130,6 +139,7 @@ step 'refuse to replace MariaDB'
 on mariadb sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive \
   apt-get install -y -qq --no-install-recommends mariadb-server' >/dev/null
 refused 'MariaDB is installed' test.yml --limit mariadb
+refused 'MariaDB is installed' test.yml --limit mariadb --skip-tags configuration
 installed mariadb mariadb-server || fail 'MariaDB was removed'
 
 if grep -q 'DEPRECATION WARNING' "$work/all"; then

@@ -22,7 +22,7 @@ all:
         primary:
           ansible_host: "{{ test_project }}-primary-1"
           mysql_role: master
-          mysql_root_password: 'pri #{{ rotation | default(1) }} "x"'
+          mysql_root_password: 'pri "#{{ rotation | default(1) }} x'
           mysql_config:
             mysqld:
               socket: /var/run/mysqld/primary.sock

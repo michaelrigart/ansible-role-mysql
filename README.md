@@ -44,8 +44,8 @@ Role Variables
 - With `super_read_only` on, MySQL refuses account changes. Add it to a new replica after the first
   run, and turn it off to change the root password.
 - With `mysql_service_state: stopped`, every run starts MySQL to configure it and stops it again.
-- The root password must be printable ASCII. Avoid a backslash: the `mysql` client and Ansible read
-  it differently from `/root/.my.cnf`.
+- The root password must be printable ASCII, without `\` and without both `'` and `"`: the `mysql`
+  client and Ansible read those differently from `/root/.my.cnf`.
 - `--check` needs a server that is already installed and running.
 - On Ubuntu, AppArmor only lets MySQL use the socket names it knows. Another name needs a rule in
   `/etc/apparmor.d/local/usr.sbin.mysqld`.
@@ -92,7 +92,7 @@ mysql_config:
 - A new replica starts at the primary's current position. The role copies no existing data.
 - The role waits up to 30 tries for a new replica to connect, and fails if it does not. Later runs do
   not check it again: after fixing the cause, run `START REPLICA` on the replica if it has given up.
-- The replication password must be printable ASCII without `'` and `\`.
+- The replication password must be printable ASCII without `'` and `\`, and at most 32 characters.
 - The replica connects over TLS and only accepts a server signed by the primary's own certificate
   authority, which the role copies to `/etc/mysql/replication-source-ca.pem`.
 - A primary that this role does not manage needs `python3-pymysql` and a root login over the socket.
@@ -107,6 +107,8 @@ mysql_config:
 
 Upgrading from the previous version
 -----------------------------------
+
+If your root password contains `\`, or both `'` and `"`, change it first. The role refuses it.
 
 Before the first run, turn on TLS on every replica that you configured by hand. The replication user
 changes to `caching_sha2_password`, which refuses a replica without TLS the next time it connects:
@@ -131,7 +133,7 @@ That encrypts the connection but does not check who answers. To check that too, 
 | Replica | configured, never started | configured over verified TLS, and started |
 | Account changes | in the binary log | not in the binary log, because they can stop a replica |
 | MySQL modules | part of Ansible | in the `ansible.mysql` collection |
-| Values in `/root/.my.cnf` | written as they are | written in double quotes. Remove quotes you added yourself in `mysql_root_config`. |
+| Values in `/root/.my.cnf` | written as they are | written in quotes. Remove quotes you added yourself in `mysql_root_config`. |
 | Restart after a change to `my.cnf` | at the end of the play | during the role, together with other handlers that are waiting |
 | `0`, `true` and `false` in `mysql_config` | no value, `True`, no value | `0`, `ON`, `OFF` |
 

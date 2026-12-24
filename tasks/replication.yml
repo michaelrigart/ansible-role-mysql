@@ -1,4 +1,10 @@
 ---
+- name: Require replication passwords that MySQL accepts on a replica
+  ansible.builtin.assert:
+    that: ([0] + (mysql_replication_user | map(attribute='password') | map('string') | map('length'))) | max <= 32
+    fail_msg: MySQL allows at most 32 characters in a replication password
+  no_log: true
+
 - name: Create the replication users
   ansible.mysql.mysql_user:
     name: '{{ item.name }}'

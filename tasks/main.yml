@@ -1,9 +1,6 @@
 ---
 - name: Check the settings and the host
   ansible.builtin.import_tasks: checks.yml
-  tags:
-    - package
-    - configuration
 
 - name: Install the packages
   ansible.builtin.import_tasks: package.yml
@@ -20,6 +17,12 @@
   tags:
     - configuration
     - replication
+
+- name: Run waiting restarts before setting the final state
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - configuration
+    - service
 
 - name: Set the state of the MySQL service
   ansible.builtin.service:

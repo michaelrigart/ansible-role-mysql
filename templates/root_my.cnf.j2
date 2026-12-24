@@ -1,7 +1,8 @@
 {% for section, config in mysql_root_config.items() %}
 [{{ section }}]
 {% for key, value in config.items() %}
-{{ key }} = "{{ value }}"
+{% set quote = "'" if '"' in value | string else '"' %}
+{{ key }} = {{ quote }}{{ value }}{{ quote }}
 {% endfor %}
 
 {% endfor %}
