@@ -2,8 +2,8 @@
 
 **Status:** In progress
 **Sign-off:** pending
-**Size:** about 300 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125
-lines today), `defaults/`, `handlers/`, `meta/` and `templates/` change in part, one workflow is new.
+**Size:** about 300 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125 lines
+today), `defaults/`, `handlers/`, `meta/` and `templates/` change in part, one workflow is new.
 The tests come on top.
 
 ## Summary
