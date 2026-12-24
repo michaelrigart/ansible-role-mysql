@@ -27,4 +27,6 @@
     state: '{{ mysql_service_state }}'
     enabled: '{{ mysql_service_enabled }}'
   when: mysql_server_install | bool
-  tags: service
+  tags:
+    - configuration
+    - service

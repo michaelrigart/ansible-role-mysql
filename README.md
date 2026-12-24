@@ -38,10 +38,14 @@ Role Variables
 | `mysql_replication_user` | `[]` | List of replication users with `name` and `password`. Set it on the primary and on the replicas; a replica uses the first one. |
 | `mysql_replication_master` | not set | On a replica: the primary's inventory name, which the replica must also be able to connect to |
 
-- Setting `mysql_config` replaces the whole default, so copy what you want to keep.
+- Setting `mysql_config` replaces the whole default, so copy what you want to keep. `true` and `false`
+  are written as `ON` and `OFF`.
+- With `super_read_only` on, MySQL refuses account changes. Add it to a new replica after the first
+  run, and turn it off to change the root password.
 - With `mysql_service_state: stopped`, every run starts MySQL to configure it and stops it again.
-- Avoid a backslash in the root password: the `mysql` client and Ansible read it differently from
-  `/root/.my.cnf`.
+- The root password must be printable ASCII. Avoid a backslash: the `mysql` client and Ansible read
+  it differently from `/root/.my.cnf`.
+- `--check` needs a server that is already installed and running.
 
 Examples
 --------
@@ -82,6 +86,8 @@ mysql_config:
 ```
 
 - A new replica starts at the primary's current position. The role copies no existing data.
+- The role waits up to 30 tries for a new replica to connect, and fails if it does not.
+- The replication password cannot contain `'` or `\`.
 - The replica connects over TLS and only accepts a server signed by the primary's own certificate
   authority, which the role copies to `/etc/mysql/replication-source-ca.pem`.
 - The role leaves a configured replica alone. After changing the replication password, set it on the
@@ -100,7 +106,7 @@ Upgrading from the previous version
 | Replica | configured, never started | configured over verified TLS, and started |
 | Account changes | in the binary log | not in the binary log, because they can stop a replica |
 | MySQL modules | part of Ansible | in the `ansible.mysql` collection |
-| `0` and `false` in `mysql_config` | written without a value | written as the value |
+| `0`, `true` and `false` in `mysql_config` | no value, `True`, no value | `0`, `ON`, `OFF` |
 
 These settings changed in the default `mysql_config`. If you set your own `mysql_config`, change them
 there too, because MySQL does not start with a name it does not know:

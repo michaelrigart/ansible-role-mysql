@@ -59,16 +59,18 @@ step 'start the containers'
 docker compose build --quiet
 docker compose up --detach --quiet-pull
 for host in primary replica bare mariadb; do
-  for _ in {1..60}; do
+  for _ in {1..180}; do
     state=$(on "$host" systemctl is-system-running 2>/dev/null || true)
     if [[ $state == running || $state == degraded ]]; then continue 2; fi
     sleep 1
   done
-  fail "$host did not start"
+  on "$host" systemctl list-jobs --no-pager || true
+  fail "$host did not start: $state"
 done
 
 step 'refuse to run without a root password'
 refused 'mysql_root_password must be set' test.yml --limit bare
+refused 'printable ASCII' test.yml --limit bare -e mysql_root_password=é
 if installed bare mysql-server; then fail 'mysql-server was installed'; fi
 
 step 'install a primary and a replica'
@@ -89,12 +91,13 @@ create user root@'::1' identified with $plugin by 'pri #1 "x"';
 alter user root@localhost identified with $plugin by 'pri #1 "x"';
 create database test;
 SQL
+on replica rm /root/.my.cnf
 play test.yml --limit servers -e rotation=2
 play verify.yml --limit servers -e rotation=2
 
 step 'leave a server stopped, with a configuration that names no socket'
-for _ in 1 2; do
-  play test.yml --limit primary -e rotation=2 \
+for tags in all configuration; do
+  play test.yml --limit primary --tags "$tags" -e rotation=2 \
     -e '{"mysql_service_state": "stopped", "mysql_config": {"mysqld": {"bind-address": "0.0.0.0"}}}'
   [[ $(on primary systemctl is-active mysql || true) == inactive ]] || fail 'MySQL still runs'
 done
@@ -109,6 +112,14 @@ on bare sh -c 'umask 022; printf "[mysqld]\nmax_connections = 77\n" > /etc/mysql
 play test.yml --limit bare -e mysql_root_password=bare
 unchanged test.yml --limit bare -e mysql_root_password=bare
 play verify.yml --limit bare -e mysql_root_password=bare
+
+step 'refuse a replication password that the module cannot handle'
+for password in "it's-secret" 'it\\s-secret'; do
+  refused 'must not contain a single quote or a backslash' test.yml --limit bare --tags replication \
+    -e "{\"mysql_role\": \"slave\", \"mysql_replication_master\": \"primary\",
+         \"mysql_replication_user\": [{\"name\": \"repl\", \"password\": \"$password\"}]}"
+  if grep -q 's-secret' "$work/last"; then fail 'the password was printed'; fi
+done
 
 step 'refuse to replace MariaDB'
 on mariadb sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive \

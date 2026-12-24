@@ -1,8 +1,10 @@
 ---
 - name: Require a root password
   ansible.builtin.assert:
-    that: mysql_root_password | default('', true) | string | length > 0
-    fail_msg: mysql_root_password must be set to install a MySQL server
+    that:
+      - mysql_root_password | default('', true) | string | length > 0
+      - mysql_root_password | default('', true) | string is not regex('[^ -~]')
+    fail_msg: mysql_root_password must be set to install a MySQL server, in printable ASCII only
   no_log: true
   when: mysql_server_install | bool
 
@@ -16,7 +18,7 @@
 
 - name: Keep an existing MariaDB
   ansible.builtin.assert:
-    that: __mysql_mariadb.stdout != 'installed'
+    that: __mysql_mariadb.stdout in ['', 'not-installed', 'config-files']
     fail_msg: >-
       MariaDB is installed. Installing MySQL would remove it and start MySQL on its data directory.
       Move the data and remove mariadb-server first.

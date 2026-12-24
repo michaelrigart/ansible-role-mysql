@@ -23,13 +23,36 @@
   block:
     # The role logs in as root@localhost, so that account changes last.
     - name: Find the local root accounts
-      ansible.mysql.mysql_query:
-        query: >-
+      vars:
+        __mysql_root_query: >-
           SELECT host FROM mysql.user
           WHERE user = 'root' AND host IN ('localhost', '127.0.0.1', '::1')
           ORDER BY host = 'localhost'
-      register: __mysql_root_accounts
-      check_mode: false
+      block:
+        - name: Read the local root accounts
+          ansible.mysql.mysql_query:
+            query: '{{ __mysql_root_query }}'
+          register: __mysql_root_accounts
+          check_mode: false
+      rescue:
+        # An earlier run can have stopped between the new password and the login file.
+        - name: Read them with the new password
+          ansible.mysql.mysql_query:
+            query: '{{ __mysql_root_query }}'
+            login_user: root
+            login_password: '{{ mysql_root_password | string }}'
+          register: __mysql_root_accounts
+          check_mode: false
+          no_log: true
+
+        - name: Restore the root login file
+          ansible.builtin.template: &login_file
+            src: root_my.cnf.j2
+            dest: /root/.my.cnf
+            owner: root
+            group: root
+            mode: '0600'
+          no_log: true
 
     - name: Set the root password
       ansible.mysql.mysql_user:
@@ -43,12 +66,7 @@
       no_log: true
 
     - name: Write the root login file
-      ansible.builtin.template:
-        src: root_my.cnf.j2
-        dest: /root/.my.cnf
-        owner: root
-        group: root
-        mode: '0600'
+      ansible.builtin.template: *login_file
       no_log: true
 
     - name: Remove anonymous accounts

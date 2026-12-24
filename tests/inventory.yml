@@ -39,3 +39,4 @@ all:
             mysqld:
               socket: /var/run/mysqld/replica.sock
               server-id: 2
+              event_scheduler: false

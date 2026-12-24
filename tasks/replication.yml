@@ -31,6 +31,13 @@
       {{ __mysql_primary_options.stdout_lines | select('match', '--socket=') | map('regex_replace', '^--socket=', '')
          | list | last | default(__mysql_default_socket, true) }}
   block:
+    # The module puts the password into SQL unescaped, and repeats that SQL in its error.
+    - name: Require a replication password the module can handle
+      ansible.builtin.assert:
+        that: mysql_replication_user[0].password | string is not regex("['\\\\]")
+        fail_msg: The replication password must not contain a single quote or a backslash
+      no_log: true
+
     # delegate_to is resolved before when, also on hosts that skip these tasks.
     - name: Read the primary's options
       ansible.builtin.command:
@@ -98,3 +105,23 @@
         mode: startreplica
         fail_on_error: true
         login_unix_socket: '{{ __mysql_socket }}'
+
+    - name: Wait until the replica is connected
+      ansible.mysql.mysql_replication:
+        mode: getreplica
+        login_unix_socket: '{{ __mysql_socket }}'
+      register: __mysql_replica_status
+      until: __mysql_replica_status.Replica_IO_Running | default('') == 'Yes'
+      retries: 30
+      delay: 1
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Require a connected replica
+      ansible.builtin.assert:
+        that: __mysql_replica_status.Replica_IO_Running | default('') == 'Yes'
+        fail_msg: >-
+          The replica cannot connect to {{ mysql_replication_master }}. Check that each server has its
+          own server-id, and check the primary's bind-address and firewall. MySQL's error:
+          {{ __mysql_replica_status.Last_IO_Error | default('none yet', true) }}
+      when: not ansible_check_mode

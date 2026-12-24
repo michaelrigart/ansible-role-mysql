@@ -3,6 +3,8 @@
 {% for key, value in config.items() %}
 {% if value is none or value == '' %}
 {{ key }}
+{% elif value is boolean %}
+{{ key }} = {{ value | ternary('ON', 'OFF') }}
 {% else %}
 {{ key }} = {{ value }}
 {% endif %}
