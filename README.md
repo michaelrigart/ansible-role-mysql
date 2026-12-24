@@ -17,6 +17,7 @@ Requirements
 - ansible-core 2.21 or newer
 - The `ansible.mysql` collection, version 5. The `ansible` package contains it. Otherwise:
   `ansible-galaxy collection install 'ansible.mysql:>=5.0.0,<6.0.0'`
+- On Debian: the `ca-certificates` package on the host, because Oracle's repository uses HTTPS
 
 Role Variables
 --------------
@@ -116,6 +117,10 @@ CHANGE REPLICATION SOURCE TO SOURCE_SSL = 1;
 START REPLICA;
 ```
 
+That encrypts the connection but does not check who answers. To check that too, copy the primary's
+`/var/lib/mysql/ca.pem` to the replica, for example into `/etc/mysql/`, and add
+`SOURCE_SSL_CA = '<path>'` to the second line.
+
 | What | Before | Now |
 |---|---|---|
 | `mysql_root_password` | `123456789` | no default, required for a server |
@@ -139,6 +144,7 @@ there too, because MySQL does not start with a name it does not know:
 | `myisam-recover` | `myisam-recover-options` | 8.0 and 8.4 |
 | `query_cache_limit`, `query_cache_size` | removed | 8.0 and 8.4 |
 | `expire_logs_days: 10` | `binlog_expire_logs_seconds: 864000` | 8.4 |
+| `thread_stack: 192K` | removed | not refused, but too small for stored procedures nested five deep |
 | `lc-messages-dir` | removed; 8.4 uses another path | not refused, but logs an error on 8.4 |
 | `isamchk` section | `myisamchk` | not refused, but no longer used |
 

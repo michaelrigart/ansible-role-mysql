@@ -114,6 +114,16 @@
         test_expected: >-
           {{ test_root_hosts | map('regex_replace', '^(.*)$', 'root\t\1\tcaching_sha2_password') | list }}
 
+    # The login above proves the password of root@localhost. The role gives all of them one hash.
+    - name: Every root account has the same password
+      ansible.builtin.command:
+        cmd: >-
+          mysql --socket={{ test_socket }} -NB
+          -e "select count(distinct authentication_string) from mysql.user where user = 'root'"
+      register: test_hashes
+      changed_when: false
+      failed_when: test_hashes.stdout != '1'
+
     - name: There is no test database
       ansible.builtin.command:
         cmd: mysql --socket={{ test_socket }} -NB -e "show databases like 'test'"
