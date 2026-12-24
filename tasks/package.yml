@@ -9,7 +9,9 @@
     signed_by: "{{ lookup('ansible.builtin.file', 'mysql.asc') }}"
     install_python_debian: true
   register: __mysql_repository
-  when: ansible_facts['distribution'] == 'Debian'
+  when:
+    - ansible_facts['distribution'] == 'Debian'
+    - mysql_server_install | bool or mysql_client_install | bool
 
 - name: Install the MySQL server
   ansible.builtin.apt:

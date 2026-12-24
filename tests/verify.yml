@@ -153,3 +153,8 @@
       register: test_settings
       changed_when: false
       failed_when: test_settings.stdout.split('\t') != ['16777216', '127.0.0.1', '77']
+
+    - name: A zero in the configuration is written as a value
+      ansible.builtin.command:
+        cmd: grep -x 'nice = 0' /etc/mysql/my.cnf
+      changed_when: false

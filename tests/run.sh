@@ -93,10 +93,11 @@ create user root@'::1' identified with $plugin by 'pri "#1 x';
 alter user root@localhost identified with $plugin by 'pri "#1 x';
 create database test;
 SQL
-on replica sh -c 'rm /root/.my.cnf; touch /etc/mysql/my.cnf'
-started=$(on replica systemctl show mysql --property=ActiveEnterTimestampMonotonic)
+on replica rm /root/.my.cnf
+started=$(on replica systemctl show mysql --property=ExecMainStartTimestamp --value --timestamp=us+utc)
+on replica touch -d "${started%.*}.999999 UTC" /etc/mysql/my.cnf
 play test.yml --limit servers -e rotation=2
-[[ $(on replica systemctl show mysql --property=ActiveEnterTimestampMonotonic) != "$started" ]] \
+[[ $(on replica systemctl show mysql --property=ExecMainStartTimestamp --value --timestamp=us+utc) != "$started" ]] \
   || fail 'MySQL did not restart, although my.cnf is newer'
 play verify.yml --limit servers -e rotation=2
 
@@ -106,8 +107,12 @@ for tags in all configuration; do
     -e '{"mysql_service_state": "stopped", "mysql_config": {"mysqld": {"bind-address": "0.0.0.0"}}}'
   [[ $(on primary systemctl is-active mysql || true) == inactive ]] || fail 'MySQL still runs'
 done
+play test.yml --limit primary --tags service -e test_restart=true -e mysql_service_state=stopped
+[[ $(on primary systemctl is-active mysql || true) == inactive ]] || fail 'a waiting restart came last'
 
-step 'install only the client'
+step 'install nothing, and then only the client'
+play test.yml --limit bare -e mysql_server_install=false -e mysql_client_install=false
+if on bare test -e /etc/apt/sources.list.d/mysql.sources; then fail 'the repository was added'; fi
 play test.yml --limit bare -e mysql_server_install=false
 on bare mysql --version
 if installed bare mysql-server; then fail 'mysql-server was installed'; fi
@@ -130,10 +135,16 @@ for password in "it's-secret" 'it\\s-secret' 'it\ns-secret' 'és-secret'; do
   if grep -q 's-secret' "$work/last"; then fail 'the password was printed'; fi
 done
 
-step 'fail when a new replica cannot connect'
+step 'fail when a new replica cannot connect, and copy no private key'
+on replica sh -c 'cat /var/lib/mysql/ca-key.pem >> /var/lib/mysql/ca.pem'
 refused 'The replica cannot connect to replica' test.yml --limit bare --tags replication \
   -e '{"mysql_role": "slave", "mysql_replication_master": "replica",
        "mysql_replication_user": [{"name": "repl", "password": "unknown"}]}'
+
+on bare grep -q 'BEGIN CERTIFICATE' /etc/mysql/replication-source-ca.pem || fail 'no certificate'
+if on bare grep -q 'PRIVATE KEY' /etc/mysql/replication-source-ca.pem; then
+  fail 'a private key was copied'
+fi
 
 step 'refuse to replace MariaDB'
 on mariadb sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive \

@@ -17,6 +17,7 @@ Requirements
 - ansible-core 2.21 or newer
 - The `ansible.mysql` collection, version 5. The `ansible` package contains it. Otherwise:
   `ansible-galaxy collection install 'ansible.mysql:>=5.0.0,<6.0.0'`
+- A host that runs systemd
 - On Debian: the `ca-certificates` package on the host, because Oracle's repository uses HTTPS
 
 Role Variables
@@ -108,7 +109,8 @@ mysql_config:
 Upgrading from the previous version
 -----------------------------------
 
-If your root password contains `\`, or both `'` and `"`, change it first. The role refuses it.
+Change these passwords first, because the role refuses them: a root password with `\`, with both `'`
+and `"`, or with anything but printable ASCII, and a replication password over 32 characters.
 
 Before the first run, turn on TLS on every replica that you configured by hand. The replication user
 changes to `caching_sha2_password`, which refuses a replica without TLS the next time it connects:

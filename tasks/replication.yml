@@ -83,10 +83,14 @@
               __mysql_primary_settings.query_result[0][0].ssl_ca] | path_join }}
       delegate_to: '{{ mysql_replication_master | default(inventory_hostname) }}'
       register: __mysql_primary_ca
+      no_log: true
 
+    # The file can also hold a private key.
     - name: Trust the primary's certificate authority
       ansible.builtin.copy:
-        content: '{{ __mysql_primary_ca.content | b64decode }}'
+        content: >-
+          {{ __mysql_primary_ca.content | b64decode
+             | regex_findall('-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----\s*') | join }}
         dest: /etc/mysql/replication-source-ca.pem
         owner: root
         group: root

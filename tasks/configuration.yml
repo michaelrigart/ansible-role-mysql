@@ -8,20 +8,20 @@
     mode: '0644'
   notify: Restart MySQL
 
-- name: Read when my.cnf last changed
-  ansible.builtin.stat:
-    path: /etc/mysql/my.cnf
-  register: __mysql_config_file
-
-# This also catches a restart that an interrupted run never did.
-- name: Compare that with when MySQL started # noqa: command-instead-of-module
+- name: Read when MySQL started # noqa: command-instead-of-module
   ansible.builtin.command:
-    cmd: systemctl show mysql --property=ActiveEnterTimestamp --value --timestamp=unix
+    cmd: systemctl show mysql --property=ExecMainStartTimestamp --value --timestamp=us+utc
   register: __mysql_started
-  changed_when: >-
-    __mysql_config_file.stat.mtime | default(0) | int
-    > __mysql_started.stdout | regex_replace('^@', '') | int
+  changed_when: false
   check_mode: false
+
+- name: Look for a restart that an interrupted run never did
+  ansible.builtin.command:
+    cmd: find /etc/mysql/my.cnf -newermt '{{ __mysql_started.stdout }}'
+  register: __mysql_newer_config
+  changed_when: __mysql_newer_config.stdout != ''
+  check_mode: false
+  when: __mysql_started.stdout != ''
   notify: Restart MySQL
 
 - name: Restart MySQL now if its configuration changed
