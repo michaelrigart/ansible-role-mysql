@@ -1,3 +1,16 @@
-- hosts: all
-  roles:
-    - { role: ../../ansible-role-mysql, become: true }
+---
+- name: Apply the role
+  hosts: all
+  become: true
+  tasks:
+    - name: Ask for a restart, as a playbook can
+      ansible.builtin.debug:
+        msg: The role has to run this restart before it sets the final state
+      changed_when: true
+      notify: mysql_restart
+      when: test_restart | default(false) | bool
+      tags: always
+
+    - name: Run the role
+      ansible.builtin.import_role:
+        name: mysql

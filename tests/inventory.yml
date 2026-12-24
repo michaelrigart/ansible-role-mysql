@@ -1,0 +1,43 @@
+---
+all:
+  vars:
+    ansible_connection: community.docker.docker
+    test_project: "{{ lookup('ansible.builtin.env', 'COMPOSE_PROJECT_NAME') }}"
+    ansible_python_interpreter: /usr/bin/python3
+    test_root_hosts:
+      - localhost
+  hosts:
+    bare:
+      ansible_host: "{{ test_project }}-bare-1"
+    mariadb:
+      ansible_host: "{{ test_project }}-mariadb-1"
+      mysql_root_password: unused
+  children:
+    servers:
+      vars:
+        mysql_replication_user:
+          - name: repl
+            password: 'repl#{{ rotation | default(1) }}'
+      hosts:
+        primary:
+          ansible_host: "{{ test_project }}-primary-1"
+          mysql_role: master
+          mysql_root_password: 'pri "#{{ rotation | default(1) }} x'
+          mysql_config:
+            mysqld:
+              socket: /var/run/mysqld/primary.sock
+              port: 3307
+              bind-address: 0.0.0.0
+          test_root_hosts: "{{ ['localhost'] if rotation | default(1) | int == 1 else ['127.0.0.1', '::1', 'localhost'] }}"
+        replica:
+          ansible_host: "{{ test_project }}-replica-1"
+          mysql_role: slave
+          mysql_replication_master: primary
+          mysql_root_password: 123456789
+          mysql_config:
+            client:
+              socket: /var/run/mysqld/replica.sock
+            mysqld:
+              socket: /var/run/mysqld/replica.sock
+              server-id: 2
+              event_scheduler: false

@@ -1,0 +1,27 @@
+---
+x-server: &server
+  image: ${COMPOSE_PROJECT_NAME}
+  build:
+    context: .
+    args:
+      BASE: ${BASE}
+  platform: ${PLATFORM:-}
+  privileged: true
+  cgroup: private
+  tmpfs:
+    - /run
+    - /run/lock
+
+services:
+  primary:
+    <<: *server
+    hostname: primary
+  replica:
+    <<: *server
+    hostname: replica
+  bare:
+    <<: *server
+    hostname: bare
+  mariadb:
+    <<: *server
+    hostname: mariadb

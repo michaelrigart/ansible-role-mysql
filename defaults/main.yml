@@ -1,14 +1,13 @@
 ---
-
 mysql_server_install: true
-mysql_server_pkg_version:
-mysql_server_pkg_state: installed
+mysql_server_pkg_version: ""
+mysql_server_pkg_state: present
 mysql_client_install: true
-mysql_client_pkg_version:
-mysql_client_pkg_state: installed
+mysql_client_pkg_version: ""
+mysql_client_pkg_state: present
 mysql_service_state: started
-mysql_service_enabled: yes
-mysql_root_password: 123456789
+mysql_service_enabled: true
+# mysql_root_password has no default. A server needs one.
 mysql_root_config:
   client:
     user: root
@@ -28,25 +27,21 @@ mysql_config:
     basedir: /usr
     datadir: /var/lib/mysql
     tmpdir: /tmp
-    lc-messages-dir: /usr/share/mysql
     skip-external-locking:
     bind-address: 127.0.0.1
-    key_buffer: 16M
+    key_buffer_size: 16M
     max_allowed_packet: 16M
-    thread_stack: 192K
     thread_cache_size: 8
-    myisam-recover: BACKUP
-    query_cache_limit: 1M
-    query_cache_size: 16M
+    myisam-recover-options: BACKUP
     log_error: /var/log/mysql/error.log
-    expire_logs_days: 10
+    binlog_expire_logs_seconds: 864000
     max_binlog_size: 100M
   mysqldump:
     quick:
     quote-names:
     max_allowed_packet: 16M
   mysql: {}
-  isamchk:
-    key_buffer: 16M
+  myisamchk:
+    key_buffer_size: 16M
     '!includedir /etc/mysql/conf.d/':
-mysql_replication_user:
+mysql_replication_user: []

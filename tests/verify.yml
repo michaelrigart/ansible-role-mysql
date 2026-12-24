@@ -1,0 +1,160 @@
+---
+- name: Check replication
+  hosts: servers
+  become: true
+  gather_facts: false
+  vars:
+    test_mysql: mysql --socket={{ mysql_config.mysqld.socket }} -NB
+  tasks:
+    - name: Pick a new marker
+      ansible.builtin.set_fact:
+        test_marker: "{{ now(utc=true).strftime('%s%f') }}"
+      run_once: true
+
+    - name: Write the marker on the primary
+      ansible.builtin.command:
+        cmd: "{{ test_mysql }}"
+        stdin: |
+          create database if not exists check_repl;
+          create table if not exists check_repl.marker (id varchar(32) primary key);
+          insert into check_repl.marker values ('{{ test_marker }}');
+      changed_when: true
+      when: mysql_role == 'master'
+
+    - name: Wait for the marker on the replica
+      ansible.builtin.command:
+        cmd: "{{ test_mysql }} -e \"select id from check_repl.marker where id = '{{ test_marker }}'\""
+      register: test_arrived
+      until: test_arrived.stdout == test_marker
+      retries: 30
+      delay: 1
+      changed_when: false
+      when: mysql_role == 'slave'
+
+    - name: Read the replica status
+      ansible.builtin.command:
+        cmd: mysql --socket={{ mysql_config.mysqld.socket }} -E -e 'show replica status'
+      register: test_status
+      changed_when: false
+      failed_when: >-
+        test_status.rc != 0
+        or test_status.stdout is not search('Replica_IO_Running: Yes')
+        or test_status.stdout is not search('Replica_SQL_Running: Yes')
+        or test_status.stdout is not search('Source_SSL_CA_File: /etc/mysql/replication-source-ca.pem')
+      when: mysql_role == 'slave'
+
+    - name: Log in to the primary with the current replication password
+      ansible.builtin.command:
+        cmd: >-
+          mysql --defaults-file=/etc/mysql/my.cnf --protocol=tcp --host={{ mysql_replication_master }}
+          --port={{ hostvars[mysql_replication_master].mysql_config.mysqld.port }}
+          --ssl-mode=REQUIRED --user={{ mysql_replication_user[0].name }} -NB -e 'select current_user()'
+      environment:
+        MYSQL_PWD: "{{ mysql_replication_user[0].password }}"
+      register: test_login
+      changed_when: false
+      failed_when: test_login.stdout != 'repl@%'
+      when: mysql_role == 'slave'
+
+    - name: The replica's event scheduler is off, as configured
+      ansible.builtin.command:
+        cmd: "{{ test_mysql }} -e 'select @@event_scheduler'"
+      register: test_scheduler
+      changed_when: false
+      failed_when: test_scheduler.stdout != 'OFF'
+      when: mysql_role == 'slave'
+
+- name: Check each server
+  hosts: all
+  become: true
+  vars:
+    test_socket: "{{ mysql_config.mysqld.socket | default('/var/run/mysqld/mysqld.sock') }}"
+    test_as_root: mysql --defaults-file=/etc/mysql/my.cnf --socket={{ test_socket }} --user=root -NB
+  tasks:
+    - name: Read the services
+      ansible.builtin.service_facts:
+
+    - name: MySQL runs
+      ansible.builtin.assert:
+        that: ansible_facts['services']['mysql.service'].state == 'running'
+
+    - name: The login file works
+      ansible.builtin.command:
+        cmd: mysql --socket={{ test_socket }} -NB -e 'select 1'
+      changed_when: false
+
+    - name: The root password works
+      ansible.builtin.command:
+        cmd: "{{ test_as_root }} -e 'select 1'"
+      environment:
+        MYSQL_PWD: "{{ mysql_root_password }}"
+      changed_when: false
+
+    - name: Another password is refused
+      ansible.builtin.command:
+        cmd: "{{ test_as_root }} -e 'select 1'"
+      environment:
+        MYSQL_PWD: wrong
+      register: test_refused
+      changed_when: false
+      failed_when: test_refused.rc == 0 or 'ERROR 1045' not in test_refused.stderr
+
+    - name: Read the root and anonymous accounts
+      ansible.builtin.command:
+        cmd: >-
+          mysql --socket={{ test_socket }} -NB
+          -e "select user, host, plugin from mysql.user where user in ('', 'root') order by host"
+      register: test_accounts
+      changed_when: false
+
+    - name: Only the expected root accounts exist
+      ansible.builtin.assert:
+        that: test_accounts.stdout_lines == test_expected
+      vars:
+        test_expected: >-
+          {{ test_root_hosts | map('regex_replace', '^(.*)$', 'root\t\1\tcaching_sha2_password') | list }}
+
+    # The login above proves the password of root@localhost. The role gives all of them one hash.
+    - name: Every root account has the same password
+      ansible.builtin.command:
+        cmd: >-
+          mysql --socket={{ test_socket }} -NB
+          -e "select count(distinct authentication_string) from mysql.user where user = 'root'"
+      register: test_hashes
+      changed_when: false
+      failed_when: test_hashes.stdout != '1'
+
+    - name: There is no test database
+      ansible.builtin.command:
+        cmd: mysql --socket={{ test_socket }} -NB -e "show databases like 'test'"
+      register: test_databases
+      changed_when: false
+      failed_when: test_databases.rc != 0 or test_databases.stdout != ''
+
+    - name: Read the login file's mode
+      ansible.builtin.stat:
+        path: /root/.my.cnf
+      register: test_login_file
+
+    - name: Only root can read the login file
+      ansible.builtin.assert:
+        that:
+          - test_login_file.stat.mode == '0600'
+          - test_login_file.stat.pw_name == 'root'
+
+- name: Check the default configuration
+  hosts: bare
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the settings
+      ansible.builtin.command:
+        cmd: mysql -NB -e 'select @@key_buffer_size, @@bind_address, @@max_connections'
+      register: test_settings
+      changed_when: false
+      failed_when: test_settings.stdout.split('\t') != ['16777216', '127.0.0.1', '77']
+
+    - name: A zero in the configuration is written as a value
+      ansible.builtin.command:
+        cmd: grep -x 'nice = 0' /etc/mysql/my.cnf
+      changed_when: false

@@ -1,35 +1,138 @@
 ---
+- name: Require replication passwords that MySQL accepts on a replica
+  ansible.builtin.assert:
+    that: ([0] + (mysql_replication_user | map(attribute='password') | map('string') | map('length'))) | max <= 32
+    fail_msg: MySQL allows at most 32 characters in a replication password
+  no_log: true
 
-- name: create the replication users
-  mysql_user:
+- name: Create the replication users
+  ansible.mysql.mysql_user:
     name: '{{ item.name }}'
     host: '%'
-    password: '{{ item.password }}'
+    plugin: caching_sha2_password
+    plugin_auth_string: '{{ item.password | string }}'
+    salt: "{{ ((item.name ~ '@' ~ inventory_hostname) | hash('sha1'))[:20] }}"
     priv: '*.*:REPLICATION SLAVE'
-    state: present
-  with_items: '{{ mysql_replication_user }}'
+    sql_log_bin: false
+    login_unix_socket: '{{ __mysql_socket }}'
+  loop: '{{ mysql_replication_user }}'
+  no_log: true
   when: mysql_role == 'master'
 
-- name: check if slave is already configured for replication
-  mysql_replication:
-    mode: getslave
-  ignore_errors: true
-  register: slave
+- name: Check whether the replica is already configured
+  ansible.mysql.mysql_replication:
+    mode: getreplica
+    login_unix_socket: '{{ __mysql_socket }}'
+  register: __mysql_replica
+  check_mode: false
   when: mysql_role == 'slave'
 
-- name: get the current master servers replication status
-  mysql_replication:
-    mode: getmaster
-  delegate_to: '{{ mysql_replication_master }}'
-  register: replication_status
-  when: slave|failed and mysqld_role == 'slave' and mysql_replication_master is defined
+- name: Configure the replica
+  when:
+    - mysql_role == 'slave'
+    - mysql_replication_master is defined
+    - not __mysql_replica.Is_Replica
+  vars:
+    __mysql_primary_socket: >-
+      {{ __mysql_primary_options.stdout_lines | select('match', '--socket=') | map('regex_replace', '^--socket=', '')
+         | list | last | default(__mysql_default_socket, true) }}
+  block:
+    # The module puts the password into SQL unescaped, and repeats that SQL in its error.
+    - name: Require a replication password the module can handle
+      ansible.builtin.assert:
+        that: mysql_replication_user[0].password | string is not regex("[^ -~]|['\\\\]")
+        fail_msg: The replication password must be printable ASCII without a single quote or a backslash
+      no_log: true
 
-- name: change the master in slave to start the replication
-  mysql_replication:
-    mode: changemaster
-    master_host: '{{ mysql_replication_master }}'
-    master_log_file: '{{ replication_status.File }}'
-    master_log_pos: '{{ replication_status.Position }}'
-    master_user: '{{ mysql_replication_user[0].name }}'
-    master_password: '{{ mysql_replication_user[0].password }}'
-  when: slave|failed and mysql_role == 'slave' and mysql_replication_master is defined
+    # delegate_to is resolved before when, also on hosts that skip these tasks.
+    - name: Read the primary's options
+      ansible.builtin.command:
+        cmd: my_print_defaults mysqld
+      delegate_to: '{{ mysql_replication_master | default(inventory_hostname) }}'
+      register: __mysql_primary_options
+      changed_when: false
+      check_mode: false
+
+    - name: Read the primary's port and certificate path
+      ansible.mysql.mysql_query:
+        query: SELECT @@port AS port, @@datadir AS datadir, @@ssl_ca AS ssl_ca
+        login_unix_socket: '{{ __mysql_primary_socket }}'
+      delegate_to: '{{ mysql_replication_master | default(inventory_hostname) }}'
+      register: __mysql_primary_settings
+      check_mode: false
+
+    - name: Read the primary's log position
+      ansible.mysql.mysql_replication:
+        mode: getprimary
+        login_unix_socket: '{{ __mysql_primary_socket }}'
+      delegate_to: '{{ mysql_replication_master | default(inventory_hostname) }}'
+      register: __mysql_primary
+      check_mode: false
+
+    - name: Require binary logging and TLS on the primary
+      ansible.builtin.assert:
+        that:
+          - __mysql_primary.Is_Primary
+          - __mysql_primary_settings.query_result[0][0].ssl_ca | default('', true) | length > 0
+        fail_msg: The primary needs binary logging and a TLS certificate authority (ssl_ca)
+
+    - name: Read the primary's certificate authority
+      ansible.builtin.slurp:
+        src: >-
+          {{ [__mysql_primary_settings.query_result[0][0].datadir,
+              __mysql_primary_settings.query_result[0][0].ssl_ca] | path_join }}
+      delegate_to: '{{ mysql_replication_master | default(inventory_hostname) }}'
+      register: __mysql_primary_ca
+      no_log: true
+
+    # The file can also hold a private key.
+    - name: Trust the primary's certificate authority
+      ansible.builtin.copy:
+        content: >-
+          {{ __mysql_primary_ca.content | b64decode
+             | regex_findall('-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----\s*') | join }}
+        dest: /etc/mysql/replication-source-ca.pem
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Point the replica at the primary
+      ansible.mysql.mysql_replication:
+        mode: changereplication
+        primary_host: '{{ mysql_replication_master }}'
+        primary_port: '{{ __mysql_primary_settings.query_result[0][0].port }}'
+        primary_log_file: '{{ __mysql_primary.File }}'
+        primary_log_pos: '{{ __mysql_primary.Position }}'
+        primary_user: '{{ mysql_replication_user[0].name }}'
+        primary_password: '{{ mysql_replication_user[0].password | string }}'
+        primary_ssl: true
+        primary_ssl_ca: /etc/mysql/replication-source-ca.pem
+        fail_on_error: true
+        login_unix_socket: '{{ __mysql_socket }}'
+      no_log: true
+
+    - name: Start replication
+      ansible.mysql.mysql_replication:
+        mode: startreplica
+        fail_on_error: true
+        login_unix_socket: '{{ __mysql_socket }}'
+
+    - name: Wait until the replica is connected
+      ansible.mysql.mysql_replication:
+        mode: getreplica
+        login_unix_socket: '{{ __mysql_socket }}'
+      register: __mysql_replica_status
+      until: __mysql_replica_status.Replica_IO_Running | default('') == 'Yes'
+      retries: 30
+      delay: 1
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Require a connected replica
+      ansible.builtin.assert:
+        that: __mysql_replica_status.Replica_IO_Running | default('') == 'Yes'
+        fail_msg: >-
+          The replica cannot connect to {{ mysql_replication_master }}. Check that each server has its
+          own server-id, and check the primary's bind-address and firewall. MySQL's error:
+          {{ __mysql_replica_status.Last_IO_Error | default('none yet', true) }}
+      when: not ansible_check_mode
