@@ -112,13 +112,16 @@ The role stops with a clear message, before it changes the host, when:
   of a SHA-1 of the account name and the inventory hostname: stable per account, and different
   between accounts and hosts.
 - **`/root/.my.cnf`** is written directly after the password changes, so a later failure cannot
-  leave the role without a working login. Values are quoted: an unquoted `#` cuts a password short.
+  leave the role without a working login. If a run stops between the two, the next one logs in with
+  `mysql_root_password` and writes the file. Values are quoted: an unquoted `#` cuts a password
+  short.
 - **Binary log:** account changes and the removal of `test` are not written to it. Each host manages
   its own; otherwise a new root password on the primary overwrites the replica's, and changing an
   account the replica does not have stops replication.
 - **Secrets:** tasks that handle a password use `no_log`, because the module does not hide it.
-- **`/etc/mysql/my.cnf`:** the template writes `0` and `false` as values. Today it drops them, so
-  `nice: 0` becomes a bare `nice`.
+- **`/etc/mysql/my.cnf`:** the template writes `0` as a value, and `true` and `false` as `ON` and
+  `OFF`. Today `nice: 0` becomes a bare `nice`, and `event_scheduler: true` becomes `True`, which
+  MySQL refuses.
 - **Restart handler:** gets a new name but still listens to `mysql_restart`.
 - The separate `FLUSH PRIVILEGES` goes: the module uses account statements, which work at once.
 - Removing anonymous users, `root@<hostname>` and the `test` database stays, except that a host
@@ -129,8 +132,9 @@ The role stops with a clear message, before it changes the host, when:
 - `mysql_role` keeps the values `master` and `slave`.
 - On the primary, the replication users are created with `REPLICATION SLAVE`.
 - On a replica that is not configured yet, the role reads the primary's log position, points the
-  replica at it over TLS and starts replication. It fails with a clear message when binary logging
-  is off on the primary.
+  replica at it over TLS, starts replication and waits until it is connected. It fails with a clear
+  message when binary logging is off on the primary, and with MySQL's error when the replica cannot
+  connect.
 - `caching_sha2_password` needs TLS, and hands the password to whoever answers. So the role copies
   the primary's CA certificate (`@@ssl_ca`, made by MySQL at install) over Ansible's own connection
   to `/etc/mysql/replication-source-ca.pem`, and the replica accepts only a server signed by it.
@@ -188,6 +192,24 @@ have different root passwords, and the replica uses a socket path of its own.
 
 The workflow has a lint job (syntax check and `ansible-lint --strict`) and one test job per image.
 It runs on pull requests and on pushes to `master`, with read-only permissions.
+
+## Decisions made without you
+
+1. **Some passwords are refused.** A root password with a character outside ASCII locks the role out:
+   the Python driver sends it in another encoding than the one it was set in. A replication password
+   with `'` or `\` breaks the replica's setup, because the module puts it into SQL unescaped, and the
+   error can print part of it. Options: refuse them, only document them, or work around the module.
+   Taken: refuse, the root password before anything changes and the replication password before a new
+   replica is set up. To reverse: delete the two checks.
+2. **The role waits for a new replica to connect.** `START REPLICA` succeeds even when the replica
+   never connects, for example with the same `server-id` on both servers or a primary that listens
+   only on `127.0.0.1`. Options: report success anyway, or check once after the setup. Taken: wait up
+   to 30 tries, a second apart, then fail with MySQL's error. A configured replica is still left
+   alone, so later runs do not check it. To reverse: delete the task.
+3. **It stays one increment, although the code passes its estimate by half.** About 50 of the lines
+   are Oracle's key. The only useful cut is replication in a PR of its own, but the role would then
+   not meet items 1 and 2 of "Done when", and the mandate says one increment. To reverse: ask for
+   that cut on the PR.
 
 ## Alternatives rejected
 
