@@ -85,36 +85,38 @@ Docker Compose, GitHub Actions.
     mysql_replication_user: [{name: repl, password: 'repl#{{ rotation | default(1) }}'}]
   mariadb:        # so that only the MariaDB check can stop this host
     mysql_root_password: unused
-  primary:
+  primary:        # mysql_config replaced whole; the client is not told the socket
     mysql_role: master
     mysql_root_password: 'pri #{{ rotation | default(1) }} "x"'
-  replica:
+    mysql_config:
+      mysqld: {socket: /var/run/mysqld/primary.sock, bind-address: 0.0.0.0}
+  replica:        # the role's default mysql_config
     mysql_role: slave
     mysql_replication_master: primary
     mysql_root_password: 123456789
-    mysql_config:   # complete replacement, as a user would write it
-      client: {socket: /var/run/mysqld/replica.sock}
-      mysqld: {socket: /var/run/mysqld/replica.sock, server-id: 2, bind-address: 127.0.0.1}
   ```
 
-  `primary` keeps the role's default `mysql_config`; `test.yml` writes
-  `/etc/mysql/conf.d/test.cnf` with `bind-address = 0.0.0.0` in `pre_tasks`, which also proves that
-  the default config still reads that directory.
+  `test.yml` writes `/etc/mysql/conf.d/test.cnf` with `server-id = 2` on `replica` in `pre_tasks`,
+  which also proves that the default config still reads that directory. Each service sets its
+  `hostname` to its own name. The Compose project is `mysql-role-<image name and tag>`, passed to
+  the inventory for the container names, so runs of two images never share containers.
 
 - [ ] **Step 3: Write `tests/verify.yml`.** On both servers unless noted:
-  - `systemctl is-active mysql` is `active`; on `primary` `@@key_buffer_size` is `16777216` and
-    `@@bind_address` is `0.0.0.0`.
-  - `mysql -NBe 'select 1'` works through `/root/.my.cnf`; with
+  - `systemctl is-active mysql` is `active`; on `replica` `@@key_buffer_size` is `16777216` and
+    `@@bind_address` is `127.0.0.1`.
+  - `mysql --socket=<its socket> -NBe 'select 1'` works through `/root/.my.cnf`; with
     `--defaults-file=/etc/mysql/my.cnf -uroot` and `MYSQL_PWD` set, the right password works and
     `wrong` fails with `ERROR 1045`.
-  - Every `root` account has plugin `caching_sha2_password`. There is no account with an empty name,
-    no `root@<hostname>` and no database `test`. `/root/.my.cnf` has mode `0600`.
+  - The hosts of `root` are exactly `localhost` on `replica`, and on `primary` `localhost` in the
+    first check and `127.0.0.1`, `::1` and `localhost` after step 2 of the script. Each has plugin
+    `caching_sha2_password`. There is no account with an empty name, no `root@<hostname>` and no
+    database `test`. `/root/.my.cnf` has mode `0600`.
   - Replication: insert a new row with a unique value into `check_repl.marker` on `primary`; wait
     until `replica` returns that value (30 seconds at most); only then `show replica status` has
     `Replica_IO_Running: Yes`, `Replica_SQL_Running: Yes` and `Source_SSL_CA_File:
     /etc/mysql/replication-source-ca.pem`. Root login on `replica` is checked after this.
   - From `replica`, a new TLS connection to `primary` as `repl` with the current replication
-  password works. The running replication connection would hide a password that never changed.
+    password works. The running replication connection would hide a password that never changed.
 
 - [ ] **Step 4: Write `tests/run.sh`.** `set -euo pipefail`; a trap removes the containers, the
   network and the built images. Every Ansible run is appended to one log. In this order:
@@ -178,9 +180,10 @@ Docker Compose, GitHub Actions.
 - [ ] **Step 12: Write replication on the replica.** With `mysql_role == 'slave'`, read `getreplica`
   (`check_mode: false`). Only when `Is_Replica` is false and `mysql_replication_master` is defined:
   1. On the primary (`delegate_to: "{{ mysql_replication_master | default(inventory_hostname) }}"`,
-     because Ansible resolves `delegate_to` before `when`), run `mysql -NBe 'SELECT @@socket,
-     @@datadir, @@ssl_ca'`. The primary's socket can differ from the replica's, so the delegated
-     modules use this one and not `__mysql_socket`.
+     because Ansible resolves `delegate_to` before `when`), read the socket from the last
+     `--socket=` line of `my_print_defaults mysqld`, or the role's default without one. It can differ
+     from the replica's, so the delegated modules use this one and not `__mysql_socket`. Then read
+     `@@datadir` and `@@ssl_ca` with `mysql_query`.
   2. Read `getprimary` there. Fail with a clear message when `Is_Primary` is false or `@@ssl_ca` is
      empty or `NULL`.
   3. Read the CA file there with `slurp`; a relative `@@ssl_ca` is below `@@datadir`. Write it to
@@ -189,8 +192,8 @@ Docker Compose, GitHub Actions.
      `primary_ssl: true` and `primary_ssl_ca`; then `startreplica`. Both with
      `fail_on_error: true`.
 
-- [ ] **Step 13: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04` and `tests/run.sh
-  debian:13` side by side. Expected: all three exit 0.
+- [ ] **Step 13: Run `tests/lint.sh`,** then `tests/run.sh ubuntu:24.04`, then `tests/run.sh
+  debian:13`, one after the other. Expected: all three exit 0.
 
 - [ ] **Step 14: Prove the safety cases can fail.** On Ubuntu, one change at a time, restored after:
   without `sql_log_bin: false` on the replication user task, without `primary_ssl_ca`, and without
