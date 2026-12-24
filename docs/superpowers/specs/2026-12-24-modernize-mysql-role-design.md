@@ -89,7 +89,9 @@ Checked against the code and in throwaway containers on 2026-12-24.
 ### Checks before anything is installed
 
 The role stops with a clear message, before it changes the host, when one of these holds. The first
-runs exactly when the configuration part does, which is what sets the password; the other two run
+runs exactly when the configuration part does, which is what sets the password. A run that leaves
+that part out, with `--tags package` or `--skip-tags configuration`, needs no password: it installs
+MySQL as the package sets it up, where root can only log in over the local socket. The other two run
 whatever tags are chosen.
 
 1. `mysql_server_install` is on and `mysql_root_password` is not set, empty or unusable (see
@@ -193,7 +195,7 @@ have different root passwords, and the replica uses a socket path of its own.
 6. After new root and replication passwords on the primary, a row written after the change arrives on
    the replica, and only then: replication still runs and the replica's own root password works.
 7. With `mysql_service_state: stopped`, MySQL is stopped when the run ends, also the second time.
-8. Without a root password the role fails, and MySQL is not installed.
+8. Without a root password a full run fails, and MySQL is not installed.
 9. With MariaDB installed the role fails, and MariaDB is still installed.
 10. No run prints a deprecation warning.
 
@@ -210,7 +212,7 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
    characters, because MySQL refuses a longer one on a replica. For a new replica it must also be
    printable ASCII without `'` and `\`: the module puts it into SQL unescaped, and the error can
    print it. Options: refuse them, only document them, or work around the module. Taken: refuse. The
-   root password is checked before anything changes, the length on the primary and on replicas before
+   root password is checked before a run that sets it changes anything, the length on the primary and on replicas before
    an account changes, and the characters before a new replica is set up. A user with such a root
    password must change it before upgrading; the README says so. To reverse: delete the checks.
 2. **The role waits for a new replica to connect.** `START REPLICA` succeeds even when the replica
