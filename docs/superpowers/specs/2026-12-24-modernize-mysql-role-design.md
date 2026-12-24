@@ -89,7 +89,8 @@ Checked against the code and in throwaway containers on 2026-12-24.
 ### Checks before anything is installed
 
 The role stops with a clear message, before it changes the host, when one of these holds. The first
-goes with the tags `package` and `configuration`; the other two run whatever tags are chosen.
+runs exactly when the configuration part does, which is what sets the password; the other two run
+whatever tags are chosen.
 
 1. `mysql_server_install` is on and `mysql_root_password` is not set, empty or unusable (see
    Decisions made without you).
@@ -126,7 +127,8 @@ goes with the tags `package` and `configuration`; the other two run whatever tag
   `OFF`. Today `nice: 0` becomes a bare `nice`, and `event_scheduler: true` becomes `True`, which
   MySQL refuses.
 - **Restart handler:** gets a new name but still listens to `mysql_restart`. The role runs waiting
-  handlers right after writing `my.cnf`, so none can undo `mysql_service_state` at the end.
+  handlers right after writing `my.cnf`, and again right before it applies `mysql_service_state`, so
+  that none can undo that state, also in a run with only the tag `service`.
 - The separate `FLUSH PRIVILEGES` goes: the module uses account statements, which work at once.
 - Removing anonymous users, `root@<hostname>` and the `test` database stays, except that a host
   named `localhost` keeps `root@localhost`: today the role would delete its only root account.
