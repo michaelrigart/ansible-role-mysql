@@ -91,7 +91,7 @@ mysql_config:
 - A new replica starts at the primary's current position. The role copies no existing data.
 - The role waits up to 30 tries for a new replica to connect, and fails if it does not. Later runs do
   not check it again: after fixing the cause, run `START REPLICA` on the replica if it has given up.
-- The replication password cannot contain `'` or `\`.
+- The replication password must be printable ASCII without `'` and `\`.
 - The replica connects over TLS and only accepts a server signed by the primary's own certificate
   authority, which the role copies to `/etc/mysql/replication-source-ca.pem`.
 - A primary that this role does not manage needs `python3-pymysql` and a root login over the socket.

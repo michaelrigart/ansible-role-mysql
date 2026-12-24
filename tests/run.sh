@@ -114,8 +114,8 @@ unchanged test.yml --limit bare -e mysql_root_password=bare
 play verify.yml --limit bare -e mysql_root_password=bare
 
 step 'refuse a replication password that the module cannot handle'
-for password in "it's-secret" 'it\\s-secret'; do
-  refused 'must not contain a single quote or a backslash' test.yml --limit bare --tags replication \
+for password in "it's-secret" 'it\\s-secret' 'it\ns-secret' 'és-secret'; do
+  refused 'without a single quote or a backslash' test.yml --limit bare --tags replication \
     -e "{\"mysql_role\": \"slave\", \"mysql_replication_master\": \"primary\",
          \"mysql_replication_user\": [{\"name\": \"repl\", \"password\": \"$password\"}]}"
   if grep -q 's-secret' "$work/last"; then fail 'the password was printed'; fi

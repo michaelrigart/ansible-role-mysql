@@ -34,8 +34,8 @@
     # The module puts the password into SQL unescaped, and repeats that SQL in its error.
     - name: Require a replication password the module can handle
       ansible.builtin.assert:
-        that: mysql_replication_user[0].password | string is not regex("['\\\\]")
-        fail_msg: The replication password must not contain a single quote or a backslash
+        that: mysql_replication_user[0].password | string is not regex("[^ -~]|['\\\\]")
+        fail_msg: The replication password must be printable ASCII without a single quote or a backslash
       no_log: true
 
     # delegate_to is resolved before when, also on hosts that skip these tasks.
