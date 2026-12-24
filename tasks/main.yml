@@ -20,6 +20,7 @@
 
 - name: Run waiting restarts before setting the final state
   ansible.builtin.meta: flush_handlers
+  when: mysql_server_install | bool
   tags:
     - configuration
     - service

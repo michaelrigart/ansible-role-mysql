@@ -136,7 +136,7 @@ That encrypts the connection but does not check who answers. To check that too, 
 | Account changes | in the binary log | not in the binary log, because they can stop a replica |
 | MySQL modules | part of Ansible | in the `ansible.mysql` collection |
 | Values in `/root/.my.cnf` | written as they are | written in quotes. Remove quotes you added yourself in `mysql_root_config`. |
-| Restart after a change to `my.cnf` | at the end of the play | during the role, together with other handlers that are waiting |
+| Restart after a change to `my.cnf` | at the end of the play | during the role. With a server, other waiting handlers run then too, and again before the service state is set |
 | `0`, `true` and `false` in `mysql_config` | no value, `True`, no value | `0`, `ON`, `OFF` |
 
 These settings changed in the default `mysql_config`. If you set your own `mysql_config`, change them
