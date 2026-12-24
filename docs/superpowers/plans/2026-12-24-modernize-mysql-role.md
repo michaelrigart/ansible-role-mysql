@@ -90,26 +90,30 @@ Docker Compose, GitHub Actions.
     mysql_root_password: 'pri #{{ rotation | default(1) }} "x"'
     mysql_config:
       mysqld: {socket: /var/run/mysqld/primary.sock, bind-address: 0.0.0.0}
-  replica:        # the role's default mysql_config
+  replica:
     mysql_role: slave
     mysql_replication_master: primary
     mysql_root_password: 123456789
+    mysql_config:
+      client: {socket: /var/run/mysqld/replica.sock}
+      mysqld: {socket: /var/run/mysqld/replica.sock, server-id: 2}
+  bare: {}        # the role's default mysql_config, first refused, then a standalone server
   ```
 
-  `test.yml` writes `/etc/mysql/conf.d/test.cnf` with `server-id = 2` on `replica` in `pre_tasks`,
-  which also proves that the default config still reads that directory. Each service sets its
+  Each service sets its
   `hostname` to its own name. The Compose project is `mysql-role-<image name and tag>`, passed to
   the inventory for the container names, so runs of two images never share containers.
 
-- [ ] **Step 3: Write `tests/verify.yml`.** On both servers unless noted:
-  - `systemctl is-active mysql` is `active`; on `replica` `@@key_buffer_size` is `16777216` and
-    `@@bind_address` is `127.0.0.1`.
+- [ ] **Step 3: Write `tests/verify.yml`.** On every server in the run unless noted; the replication
+  checks are a play for `servers` only, so `--limit bare` leaves them out:
+  - `systemctl is-active mysql` is `active`; on `bare` `@@key_buffer_size` is `16777216`,
+    `@@bind_address` is `127.0.0.1` and `@@max_connections` is `77`.
   - `mysql --socket=<its socket> -NBe 'select 1'` works through `/root/.my.cnf`; with
     `--defaults-file=/etc/mysql/my.cnf -uroot` and `MYSQL_PWD` set, the right password works and
     `wrong` fails with `ERROR 1045`.
-  - The hosts of `root` are exactly `localhost` on `replica`, and on `primary` `localhost` in the
-    first check and `127.0.0.1`, `::1` and `localhost` after step 2 of the script. Each has plugin
-    `caching_sha2_password`. There is no account with an empty name, no `root@<hostname>` and no
+  - The hosts of `root` are exactly `localhost` on `replica` and `bare`, and on `primary`
+    `localhost` in the first check and `127.0.0.1`, `::1` and `localhost` after step 2 of the
+    script. Each has plugin `caching_sha2_password`. There is no account with an empty name, no `root@<hostname>` and no
     database `test`. `/root/.my.cnf` has mode `0600`.
   - Replication: insert a new row with a unique value into `check_repl.marker` on `primary`; wait
     until `replica` returns that value (30 seconds at most); only then `show replica status` has
@@ -132,7 +136,10 @@ Docker Compose, GitHub Actions.
      mysql` is `inactive`.
   5. On `bare`, run without a root password: the run fails with `mysql_root_password must be set`
      and `mysql-server` is not installed. Then with `mysql_server_install=false`: it succeeds,
-     `mysql --version` works and `mysql-server` is still not installed.
+     `mysql --version` works and `mysql-server` is still not installed. Then write
+     `/etc/mysql/conf.d/test.cnf` with `max_connections = 77` under `[mysqld]`, which the default
+     config must still read, and run the play twice with a root password: the second run has
+     `changed=0`. Run `verify.yml` with `--limit bare`.
   6. On `mariadb`, install `mariadb-server` first: the run fails with `MariaDB is installed` and
      `mariadb-server` is still installed.
   7. Fail when the log contains `DEPRECATION WARNING`.
