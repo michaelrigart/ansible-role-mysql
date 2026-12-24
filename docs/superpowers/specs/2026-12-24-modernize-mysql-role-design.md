@@ -2,9 +2,9 @@
 
 **Status:** In progress
 **Sign-off:** pending
-**Size:** about 300 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125 lines
-today), `defaults/`, `handlers/`, `meta/` and `templates/` change in part, one workflow is new.
-The tests come on top.
+**Size:** about 350 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125
+lines today); `defaults/`, `handlers/`, `meta/` and `templates/` change in part; one workflow is
+new. The tests come on top.
 
 ## Summary
 
@@ -16,7 +16,8 @@ The tests come on top.
   repository; there is no default root password any more; replication is repaired; CI runs the role
   for real.
 - **New since your answers:** the role stops when MariaDB is installed, because installing MySQL
-  over it removes MariaDB without asking and leaves MySQL on MariaDB's data directory.
+  over it removes MariaDB without asking and leaves MySQL on MariaDB's data directory. Account
+  changes no longer replicate, because they break the replica.
 
 ## Mandate
 
@@ -40,6 +41,7 @@ The tests come on top.
   - `actions/checkout` and `actions/setup-python`, <https://github.com/actions>, latest release,
     pinned by commit.
   - Oracle's MySQL apt repository, `https://repo.mysql.com/apt/debian`, on Debian hosts.
+  - From the distribution, on managed hosts: `python3-pymysql`, and `python3-debian` on Debian.
   - The official `ubuntu:24.04` and `debian:13` images, for the tests.
 - **Pre-authorised actions.** None.
 - **Decisions I expect to make without you.**
@@ -72,9 +74,9 @@ Checked against the code and in throwaway containers on 2026-12-24.
 
 - **Ubuntu:** `mysql-server` and `mysql-client` from Ubuntu itself (8.0). Upstream support for 8.0
   ended in April 2026, so security fixes come from Ubuntu.
-- **Debian:** `mysql-server` and `mysql-client` from Oracle's repository, component
-  `mysql-8.4-lts`, added with `ansible.builtin.deb822_repository`. The apt cache is refreshed when
-  the repository was just added.
+- **Debian:** the same packages from Oracle's repository, component `mysql-8.4-lts`, added with
+  `ansible.builtin.deb822_repository`, which installs the `python3-debian` it needs. The apt cache
+  is refreshed when the repository was just added.
 - **Signing key:** Oracle's public key (`BCA4 3417 C3B4 85DD 128E C6D4 B7B3 B788 A8D3 785C`) ships
   in `files/` and is written into the source entry, so a run trusts the key reviewed in this
   repository and not whatever the server sends. It expires on 2027-10-23. Then the role needs
@@ -95,8 +97,12 @@ The role stops with a clear message, before it changes the host, when:
 
 ### Configuration
 
+- **Order:** write `my.cnf`, restart if it changed, make sure MySQL runs, then handle accounts. The
+  configured socket is then the active one, also on a first run or when it changes.
 - **Connection:** every module connects over the unix socket from `mysql_config.mysqld.socket`, or
   `/var/run/mysqld/mysqld.sock` when that is not set. A fresh server only accepts root that way.
+- **`mysql_service_state`** is applied last, after every restart. With `stopped`, each run starts
+  MySQL to configure it and stops it again, and reports both.
 - **Root password:** set for the root accounts that exist among `localhost`, `127.0.0.1` and `::1`.
   Current MySQL creates only `localhost`; creating the others would add root accounts without any
   privileges. A root account for another host is left alone, as today.
@@ -104,10 +110,12 @@ The role stops with a clear message, before it changes the host, when:
   needs a fixed salt to see that a password has not changed, so the salt is the first 20 characters
   of a SHA-1 of the account name and the inventory hostname: stable per account, and different
   between accounts and hosts.
-- **Order:** `/root/.my.cnf` is written directly after the password changes, so a later failure
-  cannot leave the role without a working login.
+- **`/root/.my.cnf`** is written directly after the password changes, so a later failure cannot
+  leave the role without a working login. Values are quoted: an unquoted `#` cuts a password short.
+- **Binary log:** account changes and the removal of `test` are not written to it. Each host manages
+  its own; otherwise a new root password on the primary overwrites the replica's, and changing an
+  account the replica does not have stops replication.
 - **Secrets:** tasks that handle a password use `no_log`, because the module does not hide it.
-- **`/root/.my.cnf`:** values are quoted, since an unquoted `#` cuts a password short.
 - **`/etc/mysql/my.cnf`:** the template writes `0` and `false` as values. Today it drops them, so
   `nice: 0` becomes a bare `nice`.
 - **Restart handler:** gets a new name but still listens to `mysql_restart`.
@@ -117,13 +125,15 @@ The role stops with a clear message, before it changes the host, when:
 ### Replication
 
 - `mysql_role` keeps the values `master` and `slave`.
-- Pending restarts run first, so `server-id` and `bind-address` are active.
 - On the primary, the replication users are created with `REPLICATION SLAVE`.
 - On a replica that is not configured yet, the role reads the primary's log position, points the
   replica at it over TLS and starts replication. It fails with a clear message when binary logging
-  is off on the primary. TLS is needed because `caching_sha2_password` does not send a password over
-  a plain connection; MySQL creates its own certificates at install, and they are not verified.
-- A replica that is already configured is left alone, also when it is stopped or broken.
+  is off on the primary.
+- `caching_sha2_password` needs TLS, and hands the password to whoever answers. So the role copies
+  the primary's CA certificate (`@@ssl_ca`, made by MySQL at install) over Ansible's own connection
+  to `/etc/mysql/replication-source-ca.pem`, and the replica accepts only a server signed by it.
+- A replica that is already configured is left alone, also when it is stopped or broken. After a
+  change of the replication password, the replica needs the new one by hand, as today.
 - As today, the role copies no data: a replica starts from the primary's current position.
 
 ### Metadata and docs
@@ -149,7 +159,8 @@ The role stops with a clear message, before it changes the host, when:
 | Password method | `mysql_native_password` | `caching_sha2_password` | switched off in 8.4 |
 | `root@127.0.0.1`, `root@::1` | created | updated only if they exist | see Configuration |
 | MariaDB on the host | replaced by MySQL | the role stops | protects its data |
-| Replica | configured, never started | configured and started | it never worked |
+| Replica | configured, never started | configured over verified TLS, and started | it never worked |
+| Account changes | in the binary log | not in it | they break replicas |
 | Collection | none | `ansible.mysql` | the modules left ansible-core |
 
 A playbook that sets its own `mysql_config` must drop the refused names itself; the README lists
@@ -158,16 +169,20 @@ them.
 ## Tests
 
 `tests/run.sh <image>` builds systemd containers from the official image and runs the role from this
-checkout. The same script runs on a laptop and in CI, on a primary and a replica together.
+checkout. The same script runs on a laptop and in CI, on a primary and a replica together. The two
+have different root passwords, and the replica uses a socket path of its own.
 
 1. The first run succeeds and the second changes nothing.
 2. MySQL is active and runs with a value from the role's config.
 3. Root logs in with the password, which contains a `#`, and is refused with a wrong one.
 4. There is no anonymous account and no `test` database, and `/root/.my.cnf` has mode `0600`.
-5. A row written on the primary arrives on the replica.
-6. Without a root password the role fails, and MySQL is not installed.
-7. With MariaDB installed the role fails, and MariaDB is still installed.
-8. No run prints a deprecation warning.
+5. A row written on the primary arrives on the replica, which has the primary's CA configured.
+6. After new root and replication passwords on the primary, replication still runs and the replica's
+   own root password still works.
+7. With `mysql_service_state: stopped`, MySQL is stopped when the run ends, also the second time.
+8. Without a root password the role fails, and MySQL is not installed.
+9. With MariaDB installed the role fails, and MariaDB is still installed.
+10. No run prints a deprecation warning.
 
 The workflow has a lint job (syntax check and `ansible-lint --strict`) and one test job per image.
 It runs on pull requests and on pushes to `master`, with read-only permissions.
@@ -180,9 +195,6 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
   Ubuntu servers, and MySQL cannot go back.
 - **Fetching Oracle's key during the run:** the file name contains a year, so an expired key needs a
   role change either way, and each run would trust the download.
-- **Checking the config with `mysqld --validate-config` before writing it:** AppArmor on Ubuntu
-  should keep `mysqld` from reading Ansible's temporary file (not tested; the containers have no
-  AppArmor).
 
 ## Risks
 
