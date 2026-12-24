@@ -46,6 +46,8 @@ Role Variables
 - The root password must be printable ASCII. Avoid a backslash: the `mysql` client and Ansible read
   it differently from `/root/.my.cnf`.
 - `--check` needs a server that is already installed and running.
+- On Ubuntu, AppArmor only lets MySQL use the socket names it knows. Another name needs a rule in
+  `/etc/apparmor.d/local/usr.sbin.mysqld`.
 
 Examples
 --------
@@ -82,19 +84,37 @@ mysql_role: slave
 mysql_replication_master: db1.example.com
 mysql_config:
   mysqld:
+    bind-address: 127.0.0.1
     server-id: 2
 ```
 
 - A new replica starts at the primary's current position. The role copies no existing data.
-- The role waits up to 30 tries for a new replica to connect, and fails if it does not.
+- The role waits up to 30 tries for a new replica to connect, and fails if it does not. Later runs do
+  not check it again: after fixing the cause, run `START REPLICA` on the replica if it has given up.
 - The replication password cannot contain `'` or `\`.
 - The replica connects over TLS and only accepts a server signed by the primary's own certificate
   authority, which the role copies to `/etc/mysql/replication-source-ca.pem`.
+- A primary that this role does not manage needs `python3-pymysql` and a root login over the socket.
 - The role leaves a configured replica alone. After changing the replication password, set it on the
-  replica yourself with `CHANGE REPLICATION SOURCE TO SOURCE_PASSWORD = '...'`.
+  replica yourself:
+
+  ```sql
+  STOP REPLICA IO_THREAD;
+  CHANGE REPLICATION SOURCE TO SOURCE_USER = 'replication', SOURCE_PASSWORD = '...';
+  START REPLICA IO_THREAD;
+  ```
 
 Upgrading from the previous version
 -----------------------------------
+
+Before the first run, turn on TLS on every replica that you configured by hand. The replication user
+changes to `caching_sha2_password`, which refuses a replica without TLS the next time it connects:
+
+```sql
+STOP REPLICA;
+CHANGE REPLICATION SOURCE TO SOURCE_SSL = 1;
+START REPLICA;
+```
 
 | What | Before | Now |
 |---|---|---|
@@ -106,6 +126,8 @@ Upgrading from the previous version
 | Replica | configured, never started | configured over verified TLS, and started |
 | Account changes | in the binary log | not in the binary log, because they can stop a replica |
 | MySQL modules | part of Ansible | in the `ansible.mysql` collection |
+| Values in `/root/.my.cnf` | written as they are | written in double quotes. Remove quotes you added yourself in `mysql_root_config`. |
+| Restart after a change to `my.cnf` | at the end of the play | during the role, together with other handlers that are waiting |
 | `0`, `true` and `false` in `mysql_config` | no value, `True`, no value | `0`, `ON`, `OFF` |
 
 These settings changed in the default `mysql_config`. If you set your own `mysql_config`, change them

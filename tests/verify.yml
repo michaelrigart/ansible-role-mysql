@@ -47,12 +47,21 @@
       ansible.builtin.command:
         cmd: >-
           mysql --defaults-file=/etc/mysql/my.cnf --protocol=tcp --host={{ mysql_replication_master }}
+          --port={{ hostvars[mysql_replication_master].mysql_config.mysqld.port }}
           --ssl-mode=REQUIRED --user={{ mysql_replication_user[0].name }} -NB -e 'select current_user()'
       environment:
         MYSQL_PWD: "{{ mysql_replication_user[0].password }}"
       register: test_login
       changed_when: false
       failed_when: test_login.stdout != 'repl@%'
+      when: mysql_role == 'slave'
+
+    - name: The replica's event scheduler is off, as configured
+      ansible.builtin.command:
+        cmd: "{{ test_mysql }} -e 'select @@event_scheduler'"
+      register: test_scheduler
+      changed_when: false
+      failed_when: test_scheduler.stdout != 'OFF'
       when: mysql_role == 'slave'
 
 - name: Check each server

@@ -146,7 +146,8 @@ The role stops with a clear message, before it changes the host, when:
 - `meta/main.yml`: the description says PostgreSQL today. Platforms become Ubuntu noble and Debian
   trixie, `categories` becomes `galaxy_tags`, and `min_ansible_version` is `2.21`, the version CI
   tests.
-- `meta/requirements.yml` lists `ansible.mysql`.
+- There is no `meta/requirements.yml` (see Decisions made without you); the README names
+  `ansible.mysql`.
 - The README gets the requirements, all variables with their defaults, a replication example, the
   table below, and how to run the tests.
 
@@ -212,6 +213,10 @@ It runs on pull requests and on pushes to `master`, with read-only permissions.
    are Oracle's key. The only useful cut is replication in a PR of its own, but the role would then
    not meet items 1 and 2 of "Done when", and the mandate says one increment. To reverse: ask for
    that cut on the PR.
+4. **No `meta/requirements.yml`.** The signed design had one that lists `ansible.mysql`. In a role,
+   `ansible-galaxy role install` accepts only a list of roles there and fails on a list of
+   collections. Options: drop the file, or move it to the repository root, where nothing reads it by
+   itself. Taken: drop it; the README says how to install the collection. To reverse: none needed.
 
 ## Alternatives rejected
 
