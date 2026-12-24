@@ -33,7 +33,7 @@
 
     - name: Read the replica status
       ansible.builtin.command:
-        cmd: "{{ test_mysql }} -E -e 'show replica status'"
+        cmd: mysql --socket={{ mysql_config.mysqld.socket }} -E -e 'show replica status'
       register: test_status
       changed_when: false
       failed_when: >-
@@ -62,10 +62,12 @@
     test_socket: "{{ mysql_config.mysqld.socket | default('/var/run/mysqld/mysqld.sock') }}"
     test_as_root: mysql --defaults-file=/etc/mysql/my.cnf --socket={{ test_socket }} --user=root -NB
   tasks:
+    - name: Read the services
+      ansible.builtin.service_facts:
+
     - name: MySQL runs
-      ansible.builtin.command:
-        cmd: systemctl is-active mysql
-      changed_when: false
+      ansible.builtin.assert:
+        that: ansible_facts['services']['mysql.service'].state == 'running'
 
     - name: The login file works
       ansible.builtin.command:

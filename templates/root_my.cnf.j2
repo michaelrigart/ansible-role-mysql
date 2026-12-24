@@ -1,7 +1,7 @@
-{% for section, config in mysql_root_config.iteritems() %}
+{% for section, config in mysql_root_config.items() %}
 [{{ section }}]
-{% for key, value in config.iteritems() %}
-{{ key }} = {{ value }}
+{% for key, value in config.items() %}
+{{ key }} = "{{ value }}"
 {% endfor %}
 
 {% endfor %}

@@ -1,36 +1,30 @@
 ---
+- name: Add Oracle's MySQL repository
+  ansible.builtin.deb822_repository:
+    name: mysql
+    uris: https://repo.mysql.com/apt/debian/
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: mysql-8.4-lts
+    architectures: amd64
+    signed_by: "{{ lookup('ansible.builtin.file', 'mysql.asc') }}"
+    install_python_debian: true
+  register: __mysql_repository
+  when: ansible_facts['distribution'] == 'Debian'
 
-- name: install specific mysql server version
-  apt:
-    pkg: 'mysql-server={{ mysql_server_pkg_version }}'
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mysql_server_install and mysql_server_pkg_version
+- name: Install the MySQL server
+  ansible.builtin.apt:
+    name:
+      - "mysql-server{{ mysql_server_pkg_version | ternary('=' ~ mysql_server_pkg_version, '') }}"
+      - python3-pymysql
+    state: "{{ mysql_server_pkg_version | ternary('present', mysql_server_pkg_state) }}"
+    update_cache: true
+    cache_valid_time: '{{ __mysql_repository is changed | ternary(0, 3600) }}'
+  when: mysql_server_install | bool
 
-- name: install current/latest mysql server version
-  apt:
-    pkg: '{{ item }}'
-    state: '{{ mysql_server_pkg_state }}'
-    update_cache: yes
-    cache_valid_time: 3600
-  with_items:
-    - mysql-server
-    - python-mysqldb
-  when: mysql_server_install and not mysql_server_pkg_version
-
-- name: install specific mysql client version
-  apt:
-    pkg: 'mysql-client={{ mysql_client_pkg_version }}'
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mysql_client_install and mysql_client_pkg_version
-
-- name: install current/latest mysql client version
-  apt:
-    pkg: mysql-client
-    state: '{{ mysql_client_pkg_state }}'
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mysql_client_install and not mysql_client_pkg_version
+- name: Install the MySQL client
+  ansible.builtin.apt:
+    name: "mysql-client{{ mysql_client_pkg_version | ternary('=' ~ mysql_client_pkg_version, '') }}"
+    state: "{{ mysql_client_pkg_version | ternary('present', mysql_client_pkg_state) }}"
+    update_cache: true
+    cache_valid_time: '{{ __mysql_repository is changed | ternary(0, 3600) }}'
+  when: mysql_client_install | bool

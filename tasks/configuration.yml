@@ -1,55 +1,76 @@
 ---
-
-- name: update mysql root password for all root accounts
-  mysql_user:
-    user: root
-    host: '{{ item }}'
-    password: '{{ mysql_root_password }}'
-    state: present
-  with_items:
-   - 127.0.0.1
-   - ::1
-   - localhost
-
-- name: copy the my.cnf file
-  template:
+- name: Write my.cnf
+  ansible.builtin.template:
     src: my.cnf.j2
     dest: /etc/mysql/my.cnf
     owner: root
     group: root
-    mode: 0644
-  notify: mysql_restart
+    mode: '0644'
+  notify: Restart MySQL
 
-- name: copy .my.cnf file with root password credentials
-  template:
-    src: root_my.cnf.j2
-    dest: /root/.my.cnf
-    owner: root
-    group: root
-    mode: 0600
+- name: Restart MySQL now if its configuration changed
+  ansible.builtin.meta: flush_handlers
 
-- name: reload privilege tables
-  command: 'mysql -ne "{{ item }}"'
-  with_items:
-    - FLUSH PRIVILEGES
-  changed_when: False
+- name: Make sure MySQL runs
+  ansible.builtin.service:
+    name: mysql
+    state: started
 
-- name: ensure anonymous users are not in the database
-  mysql_user:
-    name: ''
-    host: '{{ item }}'
-    state: absent
-  with_items:
-   - localhost
-   - '{{ ansible_hostname }}'
+- name: Manage the accounts
+  module_defaults:
+    group/ansible.mysql.all:
+      login_unix_socket: '{{ __mysql_socket }}'
+  block:
+    # The role logs in as root@localhost, so that account changes last.
+    - name: Find the local root accounts
+      ansible.mysql.mysql_query:
+        query: >-
+          SELECT host FROM mysql.user
+          WHERE user = 'root' AND host IN ('localhost', '127.0.0.1', '::1')
+          ORDER BY host = 'localhost'
+      register: __mysql_root_accounts
+      check_mode: false
 
-- name: Dont allow root login remotely
-  mysql_user:
-    name: root
-    host: '{{ ansible_hostname }}'
-    state: absent
+    - name: Set the root password
+      ansible.mysql.mysql_user:
+        name: root
+        host: '{{ item }}'
+        plugin: caching_sha2_password
+        plugin_auth_string: '{{ mysql_root_password | string }}'
+        salt: "{{ (('root@' ~ inventory_hostname) | hash('sha1'))[:20] }}"
+        sql_log_bin: false
+      loop: "{{ __mysql_root_accounts.query_result[0] | map(attribute='host') }}"
+      no_log: true
 
-- name: remove the test database
-  mysql_db:
-    name: test
-    state: absent
+    - name: Write the root login file
+      ansible.builtin.template:
+        src: root_my.cnf.j2
+        dest: /root/.my.cnf
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+
+    - name: Remove anonymous accounts
+      ansible.mysql.mysql_user:
+        name: ''
+        host: '{{ item }}'
+        state: absent
+        sql_log_bin: false
+      loop:
+        - localhost
+        - "{{ ansible_facts['hostname'] }}"
+
+    - name: Remove the root account for the hostname
+      ansible.mysql.mysql_user:
+        name: root
+        host: "{{ ansible_facts['hostname'] }}"
+        state: absent
+        sql_log_bin: false
+      when: ansible_facts['hostname'] != 'localhost'
+
+    - name: Remove the test database
+      ansible.mysql.mysql_db:
+        name: test
+        state: absent
+        sql_log_bin: false

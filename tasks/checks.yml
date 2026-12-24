@@ -1,0 +1,28 @@
+---
+- name: Require a root password
+  ansible.builtin.assert:
+    that: mysql_root_password | default('', true) | string | length > 0
+    fail_msg: mysql_root_password must be set to install a MySQL server
+  no_log: true
+  when: mysql_server_install | bool
+
+- name: Look for MariaDB
+  ansible.builtin.command:
+    cmd: dpkg-query -W -f '${db:Status-Status}' mariadb-server
+  register: __mysql_mariadb
+  changed_when: false
+  failed_when: __mysql_mariadb.rc not in [0, 1]
+  check_mode: false
+
+- name: Keep an existing MariaDB
+  ansible.builtin.assert:
+    that: __mysql_mariadb.stdout != 'installed'
+    fail_msg: >-
+      MariaDB is installed. Installing MySQL would remove it and start MySQL on its data directory.
+      Move the data and remove mariadb-server first.
+
+- name: Require an architecture Oracle supports
+  ansible.builtin.assert:
+    that: ansible_facts['architecture'] == 'x86_64'
+    fail_msg: Oracle has no MySQL packages for this architecture
+  when: ansible_facts['distribution'] == 'Debian'

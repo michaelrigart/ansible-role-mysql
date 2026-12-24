@@ -1,22 +1,30 @@
 ---
+- name: Check the settings and the host
+  ansible.builtin.import_tasks: checks.yml
+  tags:
+    - package
+    - configuration
 
-- include: package.yml
+- name: Install the packages
+  ansible.builtin.import_tasks: package.yml
   tags: package
 
-- include: configuration.yml
-  when: mysql_server_install
+- name: Configure the server
+  ansible.builtin.import_tasks: configuration.yml
+  when: mysql_server_install | bool
   tags: configuration
 
-- include: replication.yml
+- name: Configure replication
+  ansible.builtin.import_tasks: replication.yml
   when: mysql_role is defined
   tags:
     - configuration
     - replication
 
-- name: start/stop mysql service
-  service:
+- name: Set the state of the MySQL service
+  ansible.builtin.service:
     name: mysql
     state: '{{ mysql_service_state }}'
     enabled: '{{ mysql_service_enabled }}'
-  when: mysql_server_install
+  when: mysql_server_install | bool
   tags: service

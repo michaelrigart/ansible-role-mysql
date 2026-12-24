@@ -5,6 +5,7 @@ set -euo pipefail
 image=${1:?usage: tests/run.sh ubuntu:24.04|debian:13}
 cd "$(dirname "$0")"
 
+export ANSIBLE_PIPELINING=true
 export BASE=$image
 export COMPOSE_PROJECT_NAME=mysql-role-${image//[^a-z0-9]/-}
 if [[ $image == debian:* ]]; then
