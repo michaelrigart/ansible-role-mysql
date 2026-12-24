@@ -1,7 +1,7 @@
 # Modernize the MySQL role
 
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michaël Rigart, 2026-12-24: "I follow your recommendations"
 **Size:** about 350 lines of non-test code, added plus deleted: `tasks/` is rewritten (about 125
 lines today); `defaults/`, `handlers/`, `meta/` and `templates/` change in part; one workflow is
 new. The tests come on top.
