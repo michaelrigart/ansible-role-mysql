@@ -60,7 +60,7 @@ A standalone server:
 - hosts: databases
   become: true
   roles:
-    - role: MichaelRigart.mysql
+    - role: michaelrigart.mysql
       vars:
         mysql_root_password: "{{ vault_mysql_root_password }}"
 ```

@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 
 export ANSIBLE_PIPELINING=true
 export BASE=$image
+export COMPOSE_FILE=container/compose.yml
 export COMPOSE_PROJECT_NAME=mysql-role-${image//[^a-z0-9]/-}
 if [[ $image == debian:* ]]; then
   export PLATFORM=${PLATFORM:-linux/amd64} # Oracle has no ARM packages
@@ -31,7 +32,7 @@ on() {
 }
 
 play() {
-  ansible-playbook -i inventory.yml "$@" 2>&1 | tee "$work/last" | tee -a "$work/all"
+  ansible-playbook -i inventory "$@" 2>&1 | tee "$work/last" | tee -a "$work/all"
 }
 
 unchanged() {
@@ -54,6 +55,11 @@ installed() {
   # shellcheck disable=SC2016 # dpkg-query expands this itself
   [[ $(on "$1" dpkg-query -W -f '${db:Status-Status}' "$2" 2>/dev/null || true) == installed ]]
 }
+
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  # The runner's own MySQL has an AppArmor profile, which also confines mysqld in containers.
+  sudo apparmor_parser --remove /etc/apparmor.d/usr.sbin.mysqld
+fi
 
 step 'start the containers'
 docker compose build --quiet
