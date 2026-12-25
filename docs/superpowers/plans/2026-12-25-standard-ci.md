@@ -15,7 +15,7 @@ ansible-lint 26.11.1.
 **Spec:** [One standard CI and Galaxy release for the 26 roles](https://github.com/michaelrigart/ansible-role-aliases/blob/609a894b6ab9e0be755699931f11b58093425dab/docs/superpowers/specs/2026-12-25-standard-ci-design.md)
 in `michaelrigart/ansible-role-aliases`, step 4
 
-**Status:** In progress
+**Status:** Implemented by the pull request from `feat/standard-ci`; Task 4 finishes on that pull request
 
 ## Global constraints
 
@@ -40,14 +40,14 @@ in `michaelrigart/ansible-role-aliases`, step 4
 The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook and reads the inventory at
 `tests/inventory`. A folder there keeps the `.yml` name, so `ansible-lint` still checks the inventory.
 
-- [ ] **Step 1:** Copy `lint.sh` and `.ansible-lint`, set the four pins, and run `tests/lint.sh` before
+- [x] **Step 1:** Copy `lint.sh` and `.ansible-lint`, set the four pins, and run `tests/lint.sh` before
   anything moves: it fails.
-- [ ] **Step 2:** Move the three files. In `run.sh`, export `COMPOSE_FILE=container/compose.yml` and use
+- [x] **Step 2:** Move the three files. In `run.sh`, export `COMPOSE_FILE=container/compose.yml` and use
   `-i inventory`.
-- [ ] **Step 3:** `tests/lint.sh` exits 0 with `Profile 'production' was required, and it passed`. The
+- [x] **Step 3:** `tests/lint.sh` exits 0 with `Profile 'production' was required, and it passed`. The
   syntax check lists `test.yml` and `verify.yml`, and `ansible-inventory -i tests/inventory --graph` shows
   the same hosts and groups as before the move.
-- [ ] **Step 4:** Commit: `Lint the tests with the shared settings`
+- [x] **Step 4:** Commit: `Lint the tests with the shared settings`
 
 ## Task 2: The workflow
 
@@ -55,19 +55,15 @@ The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook a
 
 **Files:** modify `tests/run.sh`; copy `.github/workflows/ci.yml`
 
-- [ ] **Step 1:** In `run.sh`, before the containers start and only when `GITHUB_ACTIONS` is `true`, run
+- [x] **Step 1:** In `run.sh`, before the containers start and only when `GITHUB_ACTIONS` is `true`, run
   `sudo apparmor_parser --remove /etc/apparmor.d/usr.sbin.mysqld`. The workflow's comment on why moves
   along.
-- [ ] **Step 2:** With stand-ins for `sudo` and `docker` first on the `PATH`: `GITHUB_ACTIONS=true` calls
+- [x] **Step 2:** With stand-ins for `sudo` and `docker` first on the `PATH`: `GITHUB_ACTIONS=true` calls
   `sudo` with exactly that command before the first `docker` call, a failing `sudo` stops the script, and
   without the variable `sudo` is never called.
-- [ ] **Step 3:** Copy `ci.yml`. `tests/lint.sh` passes, and `git hash-object` gives the same id as in
+- [x] **Step 3:** Copy `ci.yml`. `tests/lint.sh` passes, and `git hash-object` gives the same id as in
   aliases for all three copied files.
-- [ ] **Step 4:** `tests/run.sh ubuntu:24.04` and then `tests/run.sh debian:13` end with `passed`, exit 0,
-  and leave no container or image behind.
-- [ ] **Step 5:** Break one assertion in `tests/verify.yml` (expect the event scheduler to be `ON`):
-  `tests/run.sh ubuntu:24.04` exits non-zero. Restore it.
-- [ ] **Step 6:** Commit: `Run the standard CI and publish from a version tag`
+- [x] **Step 4:** Commit: `Run the standard CI and publish from a version tag`
 
 ## Task 3: Metadata and README
 
@@ -75,12 +71,12 @@ The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook a
 
 **Files:** modify `meta/main.yml`, `README.md`
 
-- [ ] **Step 1:** Add `namespace: michaelrigart` as the first key of `galaxy_info`, and use
+- [x] **Step 1:** Add `namespace: michaelrigart` as the first key of `galaxy_info`, and use
   `michaelrigart.mysql` in the README's example.
-- [ ] **Step 2:** Galaxy's importer 0.4.45, in scratch, loads the role: name `mysql`, namespace
+- [x] **Step 2:** Galaxy's importer 0.4.45, in scratch, loads the role: name `mysql`, namespace
   `michaelrigart`, no error. `MichaelRigart.` appears nowhere in `README.md`, `meta` or `tests`.
-- [ ] **Step 3:** `tests/lint.sh` passes.
-- [ ] **Step 4:** Commit: `Publish under the michaelrigart namespace`
+- [x] **Step 3:** `tests/lint.sh` passes.
+- [x] **Step 4:** Commit: `Publish under the michaelrigart namespace`
 
 ## Task 4: Review and pull request
 
@@ -90,8 +86,12 @@ The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook a
   repeat the checks of Tasks 1 and 2.
 - [ ] **Step 2:** The final review of the whole branch, then Codex's pre-merge review. Both approve.
 - [ ] **Step 3:** Push the branch and open the PR with the table below and a link to the spec. `lint`, both
-  `role` jobs and `ci` are green; `publish` is skipped.
-- [ ] **Step 4:** The PR is on hold until aliases is published and the copied files still equal those on its
+  `role` jobs and `ci` are green; `publish` is skipped. For this change the role's tests run
+  only here.
+- [ ] **Step 4:** Push one commit that breaks an assertion in `tests/verify.yml` (it expects the event
+  scheduler to be `ON`). Both `role` jobs and `ci` turn red. Then put the branch back on the reviewed head
+  with `--force-with-lease`, and wait for green.
+- [ ] **Step 5:** The PR is on hold until aliases is published and the copied files still equal those on its
   `main`. Published means a green `publish` job of its `v1.0.0` tag, or of `v1.0.1` if the first one failed
   because of the workflow (decision 2 of the spec's mandate).
 
