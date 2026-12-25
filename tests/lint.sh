@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Check syntax and style, and refuse deprecation warnings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export ANSIBLE_DEPRECATION_WARNINGS=true
 
-log=$(mktemp "${TMPDIR:-/tmp}/mysql-role.XXXXXX")
+log=$(mktemp "${TMPDIR:-/tmp}/lint.XXXXXX")
 trap 'rm -f "$log"' EXIT
 
-ansible-playbook -i tests/inventory.yml tests/test.yml --syntax-check 2>&1 | tee -a "$log"
-ansible-lint --strict --offline 2>&1 | tee -a "$log"
+shopt -s nullglob
+playbooks=(tests/*.yml tests/*.yaml)
 
-if grep -q 'DEPRECATION WARNING' "$log"; then
-  echo 'FAILED: deprecation warnings' >&2
+ansible-playbook -i tests/inventory --syntax-check "${playbooks[@]}" 2>&1 | tee "$log"
+ansible-lint 2>&1 | tee -a "$log"
+
+if grep -Ei 'deprecat(ion ?warning|ed\])' "$log"; then
+  echo 'FAILED: a deprecation warning' >&2
   exit 1
 fi

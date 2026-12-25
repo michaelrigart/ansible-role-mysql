@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 
 export ANSIBLE_PIPELINING=true
 export BASE=$image
+export COMPOSE_FILE=container/compose.yml
 export COMPOSE_PROJECT_NAME=mysql-role-${image//[^a-z0-9]/-}
 if [[ $image == debian:* ]]; then
   export PLATFORM=${PLATFORM:-linux/amd64} # Oracle has no ARM packages
@@ -31,7 +32,7 @@ on() {
 }
 
 play() {
-  ansible-playbook -i inventory.yml "$@" 2>&1 | tee "$work/last" | tee -a "$work/all"
+  ansible-playbook -i inventory "$@" 2>&1 | tee "$work/last" | tee -a "$work/all"
 }
 
 unchanged() {
