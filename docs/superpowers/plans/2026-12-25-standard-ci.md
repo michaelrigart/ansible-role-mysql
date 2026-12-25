@@ -89,8 +89,10 @@ The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook a
   `role` jobs and `ci` are green; `publish` is skipped. For this change the role's tests run
   only here.
 - [ ] **Step 4:** Push one commit that breaks an assertion in `tests/verify.yml` (it expects the event
-  scheduler to be `ON`). Both `role` jobs and `ci` turn red. Then put the branch back on the reviewed head
-  with `--force-with-lease`, and wait for green.
+  scheduler to be `ON`). Both `role` jobs and `ci` turn red, and the log of each `role` job shows that
+  the task `The replica's event scheduler is off, as configured` stopped the run and that `tests/run.sh`
+  exited non-zero there. Then put the branch back on the reviewed head with `--force-with-lease`, and
+  wait for green.
 - [ ] **Step 5:** The PR is on hold until aliases is published and the copied files still equal those on its
   `main`. Published means a green `publish` job of its `v1.0.0` tag, or of `v1.0.1` if the first one failed
   because of the workflow (decision 2 of the spec's mandate).
