@@ -82,14 +82,18 @@ The shared `lint.sh` treats every YAML file directly in `tests/` as a playbook a
 - [ ] **Step 3:** `tests/lint.sh` passes.
 - [ ] **Step 4:** Commit: `Publish under the michaelrigart namespace`
 
-## Task 4: On GitHub
+## Task 4: Review and pull request
 
-**Depends on:** Tasks 1 to 3, the final review and Codex's approval
+**Depends on:** Tasks 1 to 3
 
-- [ ] **Step 1:** Compare the three copied files with aliases again, right before the pre-merge review.
-- [ ] **Step 2:** Push the branch and open the PR with the table below and a link to the spec, on hold
-  until aliases `v1.0.0` is published and the copied files still match. `lint`, both `role` jobs and `ci`
-  are green; `publish` is skipped.
+- [ ] **Step 1:** Fetch aliases and compare the three copied files again. If they changed, copy them and
+  repeat the checks of Tasks 1 and 2.
+- [ ] **Step 2:** The final review of the whole branch, then Codex's pre-merge review. Both approve.
+- [ ] **Step 3:** Push the branch and open the PR with the table below and a link to the spec. `lint`, both
+  `role` jobs and `ci` are green; `publish` is skipped.
+- [ ] **Step 4:** The PR is on hold until aliases is published and the copied files still equal those on its
+  `main`. Published means a green `publish` job of its `v1.0.0` tag, or of `v1.0.1` if the first one failed
+  because of the workflow (decision 2 of the spec's mandate).
 
 ## Old and new
 
