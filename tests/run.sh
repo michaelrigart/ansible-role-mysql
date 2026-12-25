@@ -56,6 +56,11 @@ installed() {
   [[ $(on "$1" dpkg-query -W -f '${db:Status-Status}' "$2" 2>/dev/null || true) == installed ]]
 }
 
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  # The runner's own MySQL has an AppArmor profile, which also confines mysqld in containers.
+  sudo apparmor_parser --remove /etc/apparmor.d/usr.sbin.mysqld
+fi
+
 step 'start the containers'
 docker compose build --quiet
 docker compose up --detach --quiet-pull
